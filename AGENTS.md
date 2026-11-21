@@ -179,6 +179,22 @@ pnpm supabase migration up             # apply it locally
 - Migrations cover the `public` schema (tables, RLS, functions), **not** Auth users, Storage
   buckets, or Edge Functions: those are replicated by hand.
 
+### Checking the local database before trusting a worktree's test run
+
+A single local Postgres (`supabase start`'s) is shared by **every** worktree and branch —
+switching from one to another doesn't reset it. Before trusting a test session in a new
+worktree:
+
+1. `pnpm supabase migration list --local` and compare the Local/Remote columns.
+2. A version in "Remote" with no file on any branch/worktree, or migrations in "Local" that
+   aren't applied (from a branch this database never saw), **isn't corruption** — it's normal
+   when the database is shared across worktrees.
+3. Reconcile it with `migration repair --status reverted|applied <version> --local` (never
+   `db reset`): it only adjusts the history table, it doesn't touch the real schema or data. If
+   `migration up`'s error says the table/column already exists, the effect is already there —
+   the right status is `applied`; if there's no file anywhere, it's `reverted`.
+4. Follow with `pnpm supabase migration up --include-all` until "Local database is up to date."
+
 ## User roles
 
 Roles are **dynamic**: they live in the `roles` table (+ `role_modules`), and the admin
