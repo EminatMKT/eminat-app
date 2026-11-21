@@ -27,6 +27,8 @@ tsconfig.tsbuildinfo
 # misc
 .DS_Store
 *.pem
+*.swp
+*.swo
 
 # dumps de prod (datos sensibles) — nunca commitear
 supabase/rollback/predump-*
