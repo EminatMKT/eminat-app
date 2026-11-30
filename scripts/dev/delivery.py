@@ -98,7 +98,7 @@ def local_environment(app):
             'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY': 'dummy-anon-key',
             'SUPABASE_SECRET_KEY': 'dummy-service-role-key',
             'RESEND_API_KEY': 're_dummy_key',
-            'NEXT_BUILD_DIR': '.next-delivery',
+            'NEXT_BUILD_DIR': '.next-verify',
         })
     else:
         env.update({'PORTAL_APP_ENV': 'local', 'PORTAL_DATA_MODE': 'unavailable'})
@@ -177,6 +177,8 @@ def deployment_status(repository, sha, root, get=evidence.gh_get):
     if repository != 'EminatMKT/eminat-app' or not re.fullmatch(SHA, sha):
         raise ValueError('Unsupported deployment source')
     payload = get(f'repos/{repository}/commits/{sha}/status', root)[0]
+    if payload.get('sha') != sha:
+        raise ValueError('Deployment status source mismatch')
     candidates = [s for s in payload.get('statuses', []) if s.get('context') == 'Vercel']
     latest = max(candidates, key=lambda s: s['id']) if candidates else None
     # A successful commit status is not proof of the live alias or served build.

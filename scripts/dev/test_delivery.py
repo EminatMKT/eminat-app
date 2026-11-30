@@ -133,7 +133,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertNotIn('private', json.dumps(result))
 
     def test_commit_status_does_not_claim_served_sha(self):
-        get = lambda endpoint, root: [{'statuses': [
+        get = lambda endpoint, root: [{'sha': 'a' * 40, 'statuses': [
             {'id': 9, 'context': 'Vercel', 'state': 'failure'},
             {'id': 10, 'context': 'Vercel', 'state': 'success', 'target_url': 'https://vercel.com/reference'},
         ]}]
@@ -142,6 +142,8 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(result['statusId'], 10)
         self.assertFalse(result['servedSHAVerified'])
         self.assertFalse(result['liveAliasVerified'])
+        with self.assertRaises(ValueError):
+            tool.deployment_status('EminatMKT/eminat-app', 'b' * 40, Path('.'), get)
         with self.assertRaises(ValueError):
             tool.deployment_status('Other/project', 'a' * 40, Path('.'), get)
 
