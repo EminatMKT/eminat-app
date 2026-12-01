@@ -355,35 +355,6 @@ The explicit staging tier is pinned to Supabase sykxgksagbhmfrzbbtfe and exact s
 ## Complimentary contact completeness
 Assigned complimentary benefits require nonblank first and last names on the existing contact. The API returns COMPLIMENTARY_CONTACT_INCOMPLETE before issuing a benefit; the bilingual administrator screen explains how to complete the record. Database constraints remain unchanged.
 
-### Isolated QuickBooks Development acceptance
+## Authorized complimentary-only release scope
 
-PR #211 adds an explicit sandbox path only when the application tier is staging, the
-Supabase host is the dedicated `sykxgksagbhmfrzbbtfe` branch, and the configured company is
-`9341458451286187`. Use only the separately authorized LILLY Membership Staging Development
-app; never copy ANNIE or Production credentials. Sandbox secrets use the
-`LILLY_QBO_SANDBOX_*` namespace. Production names must be absent in staging. The sandbox
-client pins its API host, callback and company, rejects redirects, and uses a distinct token
-AAD context. Production defaults and existing Production RPCs remain unchanged.
-`supabase/staging/20261124000000_qbo_isolated_sandbox_connection.sql` adds separate sandbox OAuth state and
-connection/refresh/revocation RPCs, server-only and fixed to the approved organization/company.
-It creates no connection or financial record, requires an explicit staging-branch attestation,
-and is excluded from the Production migration sequence. Preserve OAuth history on rollback.
-
-### Reconciliation manual review
-
-Unlinked Payment events retry at most three provider observations before terminal
-`MANUAL_REVIEW`. Deleted entities, multiple invoice links and contradictory invoice
-or post-activation reversal evidence also require review. Queue state and its single
-`qbo_manual_review_required` audit commit together through the service-only
-`native_sales_qbo_require_review` RPC, guarded by tenant, environment and claimed
-attempt. Terminal events are excluded from worker polling; replay preserves their
-original evidence. No review transition creates, deletes or alters payments or
-memberships, renews coverage, or resends activation notifications. Review is an
-operator outcome, never payment authorization. Rollback refuses unresolved review
-rows rather than erasing evidence. Production migrations remain maintainer-only.
-
-Expected duplicate finance verification errors use the exact public database code
-`PATIENT_QBO_STATE_CONFLICT` with HTTP 409. Other unknown SQLSTATE 22023 errors remain
-sanitized HTTP 503; mapping a conflict must not retry the RPC, change authorization,
-approve payment, or alter ledger behavior.
-
+The owner authorizes strictly necessary backward-compatible complimentary schema changes through the reviewed production-maintainer process. This is not a database relocation or replacement. Preserve users, memberships, Auth, paid records and existing payment integrations. Apply only the two complimentary migrations after their prechecks and verified production backup/restore. Existing main financial code is unchanged; separate QBO sandbox/reconciliation work remains preserved in prior commits and is excluded from this release. Mandatory PR review, production approvals and agent safeguards remain intact. See docs/complimentary-production-scope.md.
