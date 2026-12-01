@@ -1098,6 +1098,7 @@
   "stratix.report.colAssignee": "Assignee",
   "stratix.report.colStatus": "Status",
   "stratix.report.empty": "No tasks for this period",
+  "stratix.report.logoAlt": "Stratix Communications",
   "stratix.team.title": "Marketing Team",
   "stratix.team.leader": "LEADER",
   "stratix.team.accountPending": "Account pending",
@@ -2061,3 +2062,4 @@
   "complimentary.pendingPolicyState": "Pending policy approval · no coverage",
   "complimentary.event.REACTIVATE": "Reactivated"
 }
+
