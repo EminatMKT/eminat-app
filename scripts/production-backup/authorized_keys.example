@@ -1,0 +1,1 @@
+restrict,command="/usr/bin/python3 /usr/local/lib/lilly-production-backup/receiver.py" REPLACE_WITH_DEDICATED_RECEIVER_PUBLIC_SSH_KEY

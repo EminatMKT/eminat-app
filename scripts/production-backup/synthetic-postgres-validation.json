@@ -1,0 +1,14 @@
+{
+  "syntheticPostgresql17SnapshotBackupEncryptedRestored": true,
+  "sourceCommittedRows": 3,
+  "restoredSnapshotRows": 2,
+  "snapshotDataHashesMatched": true,
+  "schemaConstraintsIndexesPoliciesAndGrantsMatched": true,
+  "requiredPrivilegeAndRoleMetadataQueriesExecuted": true,
+  "fullArchiveStructureVerifiedBeforeRestore": true,
+  "opensslVersion": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+  "productionCredentialUsed": false,
+  "productionDatabaseAccessed": false,
+  "actualGitHubWorkflowExecuted": false,
+  "syntheticOnly": true
+}

@@ -1,0 +1,64 @@
+# PROPOSAL ONLY. Maintainer review/install required; this file is not an active workflow.
+# Proposed destination: .github/workflows/production-logical-backup.yml
+name: Production encrypted logical backup
+on:
+  workflow_dispatch:
+    inputs:
+      exact_commit:
+        description: Exact reviewed main commit containing this backup operation
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-sales-production-migration
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: Production
+    steps:
+      - name: Require exact main and the existing Production approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXACT_COMMIT: ${{ inputs.exact_commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = EminatMKT/eminat-app
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          [[ "$EXACT_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          test "$EXACT_COMMIT" = "$GITHUB_SHA"
+          approval=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/approvals" \
+            --jq '[.[] | select(.state == "approved") | .environments[]?.name | select(. == "Production")] | length' 2>/dev/null)
+          test "$approval" -gt 0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # official v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check reviewed files and prepare pinned PostgreSQL client
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          python3 scripts/production-backup/verify_package.py
+          openssl version | grep -Eq '^OpenSSL [3-9]\.'
+          docker pull supabase/postgres@sha256:32ca70a96e411fde7203ce84b832c69d1a97b82a979008aa317ca85fe5dcfcf3 >/dev/null
+      - name: Read-only snapshot, authenticated encryption and restricted VPS delivery
+        env:
+          LILLY_BACKUP_DB_URL: ${{ secrets.LILLY_BACKUP_DB_URL }}
+          LILLY_BACKUP_RECEIVER_SSH_KEY: ${{ secrets.LILLY_BACKUP_RECEIVER_SSH_KEY }}
+          LILLY_BACKUP_RECIPIENT_CERT_PEM: ${{ vars.LILLY_BACKUP_RECIPIENT_CERT_PEM }}
+          LILLY_BACKUP_SSH_KNOWN_HOSTS: ${{ vars.LILLY_BACKUP_SSH_KNOWN_HOSTS }}
+          LILLY_BACKUP_VPS_HOST: '2.25.126.194'
+          BACKUP_EXACT_COMMIT: ${{ inputs.exact_commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          python3 scripts/production-backup/backup_job.py
+      # No artifact upload, migration, restore, deployment, or automatic retry step.

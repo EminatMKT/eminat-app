@@ -1,0 +1,4 @@
+{
+  "destination": "/srv/lilly-production-backups/incoming",
+  "recipientCertificateSha256": "REPLACE_WITH_SHA256_OF_RECIPIENT_CERTIFICATE_DER"
+}
