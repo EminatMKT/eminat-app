@@ -1,0 +1,17 @@
+{
+  "kernel": "6.8.0-147-generic",
+  "openssl": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+  "cryptsetupAvailable": true,
+  "losetupAvailable": true,
+  "fallocateAvailable": true,
+  "imageEntrypoint": [
+    "docker-entrypoint.sh"
+  ],
+  "imageCommand": [
+    "postgres",
+    "-D",
+    "/etc/postgresql"
+  ],
+  "imageUser": null,
+  "newInfrastructureProvisioned": false
+}

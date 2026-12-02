@@ -290,3 +290,8 @@ bugs; una pieza compartida rota para "hacer lugar" a un módulo rompe a todos lo
   código — mientras ese catálogo no exista, el nombre fijo de
   `src/features/tasks/utils/report-html/disclaimer/constants.ts` es
   deuda conocida y sin arreglar, rastreada acá mismo (no en un `.todo` personal).
+
+
+## Backup-only integration review — Issue #212
+
+The proposed scripts/production-backup package reuses the verified backup candidate from Portal 48811187 and provisioning preparation d08e32de. Read scripts/production-backup/INTEGRATION.md before historical package instructions. The dedicated source principal is customer-owned lilly_backup_reader; use only LILLY_BACKUP_DB_URL, never LILLY_SALES_SCHEMA_ADMIN_DB_URL or platform/admin fallback. The four backup-principal SQL files are separate from the complimentary application migrations and are applied only by the production maintainer after the applicable protected review. New-role capability/risk disposition, identity/TLS/full recovery, recipient-key custody, hold/admission, encrypted backup and independent restoration remain mandatory. Keep workflow/service/timer proposals inert. This section does not relax any hard prohibition above, install/dispatch a workflow, approve risk or authorize agent production execution.

@@ -1,0 +1,44 @@
+{
+  "preparedUTC": "2026-11-24T01:28:25.417078+00:00",
+  "proposalOnly": true,
+  "unitTests": {
+    "passed": 13,
+    "failed": 0
+  },
+  "workflowYamlParsed": true,
+  "manualOnlyAndProductionGateChecked": true,
+  "pythonSourcesParsed": true,
+  "syntheticPostgresqlComponent": {
+    "syntheticPostgresql17SnapshotBackupEncryptedRestored": true,
+    "sourceCommittedRows": 3,
+    "restoredSnapshotRows": 2,
+    "snapshotDataHashesMatched": true,
+    "schemaConstraintsIndexesPoliciesAndGrantsMatched": true,
+    "requiredPrivilegeAndRoleMetadataQueriesExecuted": true,
+    "fullArchiveStructureVerifiedBeforeRestore": true,
+    "opensslVersion": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+    "productionCredentialUsed": false,
+    "productionDatabaseAccessed": false,
+    "actualGitHubWorkflowExecuted": false,
+    "syntheticOnly": true
+  },
+  "componentSourceSha256": {
+    "common.py": "aa486b61d29d2c2ae0a736ace676b02e574563a4c6248af1868d3e625e7a7b3d",
+    "backup_job.py": "6f0ea927b285c215a0f4f86617933461c868c4a525b3399be7b00eaae1d1bb35",
+    "restore_verify.py": "5ebe3b63cc442aa0c687d03e7ce55eb2ac90166019c8221d8bb9aa5e41d12d84",
+    "catalog.sql": "a33f2c1d12dab70a14a5fdae8e8d4131e60bc8c1c8b000c6ab6f15cfbd08b69e"
+  },
+  "notExecuted": [
+    "protected GitHub workflow",
+    "production database capability checks",
+    "production database backup",
+    "restricted SSH receiver provisioning/delivery",
+    "LUKS workspace provisioning/crypto-erasure",
+    "production independent restoration",
+    "production release"
+  ],
+  "activeProductionWorkflowsModified": false,
+  "productionSecretsReadOrChanged": false,
+  "productionDataAccessed": false,
+  "newBillableInfrastructureCreated": false
+}

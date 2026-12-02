@@ -1,0 +1,15 @@
+[Unit]
+Description=Expire only LILLY encrypted backup bundles after seven days
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /usr/local/lib/lilly-production-backup/receiver.py prune
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/lilly-production-backups/incoming
+MemoryMax=128M
+CPUQuota=10%
+
