@@ -1,0 +1,70 @@
+# INERT PROPOSAL ONLY. Not an active workflow; no activation/dispatch by the agent.
+# Target name is a binding contract for maintainer governance, not a copy instruction.
+name: Backup principal protected provisioning
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [check, provision, contain]
+        default: check
+        required: true
+      exact_commit:
+        description: Exact reviewed current main AND workflow commit
+        type: string
+        required: true
+      admission_reference:
+        description: Accepted Issue212/protected-change reference; not source approval alone
+        type: string
+        required: true
+      provider_authority_reference:
+        description: Provider-supported authority of the exact admitted operator
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-sales-production-migration
+  cancel-in-progress: false
+jobs:
+  provisioning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: Production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.exact_commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact main/workflow and actual Production approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXACT_COMMIT: ${{ inputs.exact_commit }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = EminatMKT/eminat-app
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          [[ "$EXACT_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test "$EXACT_COMMIT" = "$GITHUB_SHA"
+          test "$EXACT_COMMIT" = "$GITHUB_WORKFLOW_SHA"
+          test "$(git rev-parse HEAD)" = "$EXACT_COMMIT"
+          test "$(git rev-parse origin/main)" = "$EXACT_COMMIT"
+          test -z "$(git status --porcelain)"
+          approvals=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/approvals" --jq '[.[] | select(.state == "approved") | .environments[]?.name | select(. == "Production")] | length')
+          test "$approvals" -gt 0
+          command -v psql >/dev/null
+      - name: Only reviewed fixed provisioning inputs; no password creation or backup
+        env:
+          PROVISIONING_ENVIRONMENT_APPROVED: 'true'
+          PROVISIONING_PHASE: ${{ inputs.phase }}
+          PROVISIONING_EXACT_COMMIT: ${{ inputs.exact_commit }}
+          PROVISIONING_ADMISSION_REFERENCE: ${{ inputs.admission_reference }}
+          PROVISIONING_PROVIDER_AUTHORITY_REFERENCE: ${{ inputs.provider_authority_reference }}
+          ACCEPTED_PROVISIONING_ADMISSION_REFERENCE: ${{ vars.LILLY_BACKUP_PROVISIONING_ADMISSION_REFERENCE }}
+          ACCEPTED_PROVISIONING_PROVIDER_AUTHORITY_REFERENCE: ${{ vars.LILLY_BACKUP_PROVISIONING_PROVIDER_AUTHORITY_REFERENCE }}
+          PROVISIONING_OPERATOR_ROLE: ${{ vars.LILLY_BACKUP_PROVISIONING_OPERATOR_ROLE }}
+          LILLY_BACKUP_PROVISIONING_DB_URL: ${{ secrets.LILLY_BACKUP_PROVISIONING_DB_URL }}
+        run: python3 scripts/backup-principal-provisioning/runner.py
