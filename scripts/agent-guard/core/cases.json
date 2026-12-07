@@ -251,6 +251,7 @@
     { "command": "git push -n origin feat/x", "changed": ["package.json"], "expect": "allow" },
     { "command": "git push", "changed": ["src/app/page.tsx", "docs/notes.md", "docs/package.json"], "expect": "allow" },
     { "command": "git push", "changed": ["src/features/tasks/components/Board.tsx"], "expect": "block", "rule": "agents-md-current" },
+    { "command": "git push", "changed": ["src/features/tasks/components/calendar/CalendarTab/index.tsx"], "expect": "block", "rule": "agents-md-current" },
     { "command": "git push", "changed": ["src/shared-old/x.ts"], "expect": "allow" },
     { "command": "git push", "changed": [], "expect": "allow" },
     { "command": "git status", "changed": ["package.json"], "expect": "allow" },

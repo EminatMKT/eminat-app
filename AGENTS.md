@@ -10,7 +10,7 @@ Codex, opencode, etc.).
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
 >
-> **Revisado al día hasta el commit / Reviewed current through:** `8ffece35`. El guard
+> **Revisado al día hasta el commit / Reviewed current through:** `740602ea`. El guard
 > (`agents-md-current`) compara este valor contra el de `origin/main`, no si el archivo fue
 > tocado: subirlo en la rama que toca un área documentada aquí es lo que libera el push — una
 > edición en otra parte del documento sin subir este valor sigue bloqueando.
@@ -99,6 +99,35 @@ producción es el PR revisado y los permisos de las cuentas.
   confiable si el merge final a `main` lo ejecuta la cuenta `EminatMKT` — una review/aprobación
   puede venir de `WSmithDR` (vía CODEOWNERS), pero el clic de "Merge" en GitHub lo da `EminatMKT`.
   Comportamiento observado en este plan, no una explicación de por qué pasa internamente en Vercel.
+
+## CI — escalado de e2e
+
+`.github/workflows/ci.yml` corre el suite de e2e (Playwright) como una matriz de 4 shards —
+`e2e-shard` — porque el suite sigue creciendo y un solo shard ya hace el CI demasiado lento para
+ser usable. Es una decisión deliberada de escalado, no un accidente.
+
+**Regla dura: nunca colapsar la matriz a 1 shard, ni bajar el número de shards, como arreglo de
+un run lento o flaky.** `ci.yml` ya se protege solo con un check propio (un script Python en el
+job `checks` que revienta el build si la matriz colapsa a 1) — ya pasó dos veces sin querer antes
+de tener ese check (22/10, junto con el deploy de Vercel). La razón para tratarlo como regla dura
+y no solo como un check técnico: bajar los shards "arregla" el síntoma (CI lento o con rate-limit)
+mientras empeora el problema real, que es que el suite crece; la próxima persona que lo mire va a
+heredar un CI aún más lento con menos margen para seguir creciendo.
+
+**Pregunta arquitectónica abierta, sin resolver — para quien retome esto:** ¿tiene sentido seguir
+creciendo esta matriz de shards directamente dentro de `ci.yml`, o en algún punto conviene mover
+el e2e a una orquestación propia — el sharding/reporting nativo de Playwright, un runner de tests
+separado, o un workflow de e2e propio desacoplado del pipeline principal de `checks`/build? El
+número de shards de hoy es un parche, no una estrategia de escalado; quien retome esto tiene que
+pensar en cómo escala el enfoque a medida que el suite sigue creciendo, no solo en cuántos shards
+correr hoy.
+
+**Deuda conocida, sin arreglar:** la única falla real que vimos (shard 4/4, intento 1, "address
+already in use" en el puerto 54322 de Supabase local) no fue colisión entre shards — cada shard
+corre en su propia VM `ubuntu-latest` aislada de GitHub — sino que el loop de reintentos de
+`ci.yml` no limpia ningún estado previo de Supabase/Docker antes de reintentar. El fix (un
+`supabase stop`/limpieza de contenedores antes de cada intento) sigue pendiente; no se aplica
+desde el agente porque editar `.github/workflows/` está prohibido arriba.
 
 ## Entornos y base de datos
 
@@ -341,6 +370,12 @@ regla (una carpeta `data/` propia por delante del componente) pero vive a nivel 
 consultas de pacientes; si no, queda como está. Esta deuda no bloquea nada nuevo; al tocar uno de
 estos archivos por otra razón, moverlo a un repositorio es parte de ese cambio.
 
+En `route.ts` la deuda es mayor: 42 de los 91 archivos `route.ts` bajo `src/app/api/` llaman
+`.from(` directo (`grep -lE '\.from\(' $(find src/app/api -name route.ts) | wc -l`), 21 de ellos
+en `src/app/api/sales-native/` y 12 en `src/app/api/admin/` — la concentración más fuerte está en
+Sales (native), que ya es deuda conocida por su cuenta (ver más abajo), seguida de `admin`.
+Ninguno de los 91 importa desde `@/shared/data/`.
+
 ## Flujo de autenticación
 
 1. Usuario ingresa email → validación de dominio corporativo en cliente
@@ -385,6 +420,11 @@ estos archivos por otra razón, moverlo a un repositorio es parte de ese cambio.
   deuda conocida y sin arreglar, rastreada acá mismo (no en un `.todo` personal).
 
 
-## Backup-only integration review — Issue #212
+## Backup-principal — Issue #212
 
-The proposed scripts/production-backup package reuses the verified backup candidate from Portal 48811187 and provisioning preparation d08e32de. Read scripts/production-backup/INTEGRATION.md before historical package instructions. The dedicated source principal is customer-owned lilly_backup_reader; use only LILLY_BACKUP_DB_URL, never LILLY_SALES_SCHEMA_ADMIN_DB_URL or platform/admin fallback. The four backup-principal SQL files are separate from the complimentary application migrations and are applied only by the production maintainer after the applicable protected review. New-role capability/risk disposition, identity/TLS/full recovery, recipient-key custody, hold/admission, encrypted backup and independent restoration remain mandatory. Keep workflow/service/timer proposals inert. This section does not relax any hard prohibition above, install/dispatch a workflow, approve risk or authorize agent production execution.
+El procedimiento completo vive en
+[`docs/governance/issue-212-operational-admission-proposal.md`](docs/governance/issue-212-operational-admission-proposal.md),
+no acá. **Disposición actual: BLOCKED para activación operativa** — que el PR de ese documento
+esté mergeado no autoriza por sí solo ninguna ejecución; falta un vehículo de ejecución/admisión
+realmente admisible y revisado de forma independiente, conforme a este mismo AGENTS.md. Esta
+sección no relaja ninguna prohibición dura de arriba.
