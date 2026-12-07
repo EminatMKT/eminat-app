@@ -34,6 +34,8 @@ export const GUARDRAIL_FILES = 'guardrailFiles'
 export const COMMITTED_FILES = 'committedFiles'
 export const LINE_PATTERN = 'linePattern'
 export const DOCS_CURRENT = 'docsCurrent'
+/** Matches AGENTS.md's "Reviewed current through:" marker line; keep the label in sync. */
+export const MARKER_PATTERN = /Reviewed current through:\*\* `([^`]+)`/
 export const ESCAPED_MATCH = '\\$&'
 export const GLOB_START = '^'
 export const GLOB_END = '$'

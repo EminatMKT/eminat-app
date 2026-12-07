@@ -5,6 +5,7 @@ import { test } from 'bun:test'
 import cases from './cases.json' with { type: 'json' }
 import { BLOCK, NONE, RULES } from './constants'
 import decide from './decide'
+import docContentOf from './marker-fixture'
 import type { CaseRow, Context, GuardRequest } from './types'
 
 const ROOT = '/repo'
@@ -16,8 +17,13 @@ const FRAMED = 'every block message opens with the framing and names no way arou
 const rows: CaseRow[] = [...cases.commands, ...cases.paths]
 const place = { cwd: ROOT, root: ROOT, committed: cases.committed }
 
-const context = ({ branch, changed }: CaseRow): Context =>
-  ({ ...place, branch: branch ?? DEFAULT_BRANCH, changed: changed ?? NONE })
+const context = (row: CaseRow): Context =>
+  ({
+    ...place,
+    branch: row.branch ?? DEFAULT_BRANCH,
+    changed: row.changed ?? NONE,
+    docContent: docContentOf(row),
+  })
 
 const label = ({ expect, command, path }: CaseRow): string =>
   `${expect} ${JSON.stringify(command ?? path)}`
