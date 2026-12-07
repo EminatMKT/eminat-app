@@ -1,0 +1,16 @@
+# Code owners for governance/production-sensitive paths.
+#
+# These paths require approval from a verified owner listed here, not from
+# any collaborator with write access (see AGENTS.md, "Prohibiciones duras"
+# and the note on separation of duties). Only real accounts with a verifiable
+# public footprint belong on this list — never the shared admin account, and
+# never an account with no history.
+#
+# Changing this list also requires approval from a current owner: this file
+# protects itself.
+
+/supabase/              @WSmithDR
+/.github/workflows/     @WSmithDR
+/.github/CODEOWNERS     @WSmithDR
+/AGENTS.md              @WSmithDR
+/scripts/agent-guard/   @WSmithDR
