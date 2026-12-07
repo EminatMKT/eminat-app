@@ -9,6 +9,11 @@ Codex, opencode, etc.).
 > **Mantener AGENTS.md al día / Keep AGENTS.md current:** a change to an area it documents
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
+>
+> **Revisado al día hasta el commit / Reviewed current through:** `8ffece35`. El guard
+> (`agents-md-current`) compara este valor contra el de `origin/main`, no si el archivo fue
+> tocado: subirlo en la rama que toca un área documentada aquí es lo que libera el push — una
+> edición en otra parte del documento sin subir este valor sigue bloqueando.
 
 ## Prohibiciones duras / Hard prohibitions
 
@@ -90,6 +95,10 @@ producción es el PR revisado y los permisos de las cuentas.
 - **Backend/DB:** Supabase (PostgreSQL + Auth + Realtime)
 - **Email:** Resend (con `@react-email/components`)
 - **Deploy:** Vercel
+- **Merge a `main`:** por el plan Hobby de Vercel, el deploy de producción solo dispara de forma
+  confiable si el merge final a `main` lo ejecuta la cuenta `EminatMKT` — una review/aprobación
+  puede venir de `WSmithDR` (vía CODEOWNERS), pero el clic de "Merge" en GitHub lo da `EminatMKT`.
+  Comportamiento observado en este plan, no una explicación de por qué pasa internamente en Vercel.
 
 ## Entornos y base de datos
 
@@ -198,6 +207,40 @@ llamar a Supabase Auth):
 significa que **el permiso tiene consecuencia de nómina**: quien no deba aparecer en una hoja de
 pago no lleva el módulo.
 
+### Sales (nativo) — deuda arquitectónica conocida
+
+`/sales-native` (`src/app/(app)/sales-native/page.tsx`, feature en `src/features/native-sales/`,
+server en `src/server/sales-native/` y el resto de `src/server/` —137 archivos entre `http/`,
+`db/`, `admin/`, `mail/` y `sales-native/`, autoría de Freddy y de Codex corriendo por su cuenta—)
+no sigue el patrón de este documento:
+
+- **No está en la tabla de arriba.** No tiene fila en "Módulos de negocio" ni entrada en
+  `MODULE_META` (`src/shared/auth/permissions/modulos/`).
+- **No gatea por `role_modules`/`has_module`.** El acceso lo decide `nativeSalesEnabled()`
+  (`src/server/sales-native/release-gate.ts`, variables `LILLY_NATIVE_SALES_ENABLED` /
+  `_PRIMARY`) más una consulta directa a `usuarios.activo` vía `supabaseAdmin` en la propia
+  página — no `useApp().modules.includes(...)` ni RLS por `has_module(slug)`.
+- **`src/server/` es una tercera carpeta de código**, al mismo nivel que `src/shared/` y
+  `src/features/`, sin mención previa en este documento ni convención propia.
+- **El nombre de la ruta y el de la carpeta no coinciden** (`sales-native` la ruta,
+  `native-sales` el feature), y conviven con `/sales` (`src/app/(app)/sales/`), una segunda ruta
+  de ventas sin relación documentada entre ambas.
+- **`src/features/native-sales/` no tiene `index.ts`/`index.tsx`**, por eso el área
+  `src/features/*/index*` nunca lo cubrió — la brecha concreta que dejaba pasar este módulo sin
+  que el guard de `AGENTS.md` lo notara (ahora cerrada: `areas` cubre `src/features/**` completo).
+
+**Esto es deuda conocida, no una prohibición de tocarlo.** Mientras siga así, cualquier decisión o
+implementación nueva sobre Sales (native) tiene que asumir que el gateo de acceso y el pago de
+nómina de `tasks` (ver arriba) **no aplican ahí** — es una vía propia. La expectativa a futuro es
+migrarlo al patrón de `role_modules`/`src/shared/data/` o, si eso no encaja, integrarlo como un
+módulo real en la tabla de arriba con su propia fila — lo que no se vale es dejarlo crecer más
+fuera de ambos.
+
+**Nota breve — `/meetings`:** `src/app/(app)/meetings/page.tsx` (`src/features/meet/`) es otra
+ruta fuera de la tabla, la fuente funcional que `/reuniones` va a integrar más adelante según el
+propio comentario en `src/app/(app)/reuniones/page.tsx` — congelada por decisión de Wagner, no se
+toca hasta nuevo aviso.
+
 ## Marcas del grupo Eminat
 
 Las marcas **salen de la tabla `empresas`**, que el admin administra desde `/admin` →
@@ -271,6 +314,32 @@ usan.**
 **Por qué:** un arreglo en la pieza compartida llega a todos los módulos a la vez, la UX queda
 consistente en toda la app y hay menos código que mantener. Una copia por módulo multiplica los
 bugs; una pieza compartida rota para "hacer lugar" a un módulo rompe a todos los demás.
+
+**Cuándo promover de un feature a `src/shared/`:** cuando un segundo módulo de negocio necesita
+la misma pieza — no antes; una sola consumidora no justifica moverla. Promover es `git mv` desde
+`src/features/<modulo>/` a `src/shared/components/` (o `hooks/`, `utils/` según corresponda)
+preservando su historia, más actualizar los imports en ambos consumidores. Generalizar solo lo
+que el segundo consumidor de verdad necesita — no anticipar un tercero que todavía no existe.
+
+## Acceso a datos
+
+**El acceso a Supabase se centraliza en repositorios, no en el componente o la ruta que lo usa.**
+`src/shared/data/` ya tiene el patrón para lo transversal (`actividades`, `usuarios`, `roles`,
+`reuniones`, `billing_v2`, `research`, `org`, `notificaciones`, `vistas-filtro`, `rpcs`,
+`columns`, `paginated`, `count-only`): un módulo por tabla o dominio que exporta funciones con
+nombre y es lo único que conoce la forma de esa tabla. Un componente o un `route.ts` importan ese
+repositorio; no llaman a `supabase.from(...)` / `supabaseAdmin.from(...)` directamente.
+
+**Deuda conocida:** hoy llaman a Supabase directo, fuera de `src/shared/data/`:
+`src/features/tasks/components/calendar/CalendarTab/`,
+`src/features/tasks/components/projects/ProjectsTab/`,
+`src/features/tasks/components/modals/ActivityAsignacion/`,
+`src/features/tasks/components/team/TeamTab/`, `src/features/meet/pages/MeetingDetail.tsx` y
+`src/app/api/admin/delete-user/route.ts`. `src/features/medical/data/` ya sigue el espíritu de la
+regla (una carpeta `data/` propia por delante del componente) pero vive a nivel de feature, no en
+`src/shared/data/` — centralizarla ahí solo si un segundo módulo llega a necesitar las mismas
+consultas de pacientes; si no, queda como está. Esta deuda no bloquea nada nuevo; al tocar uno de
+estos archivos por otra razón, moverlo a un repositorio es parte de ese cambio.
 
 ## Flujo de autenticación
 
