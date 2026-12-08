@@ -10,7 +10,7 @@ Codex, opencode, etc.).
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
 >
-> **Reviewed current through:** `740602ea`. The guard
+> **Reviewed current through:** `b768924b`. The guard
 > (`agents-md-current`) compares this value against `origin/main`'s, not whether the file was
 > touched: bumping it on the branch that touches an area documented here is what unblocks the
 > push — an edit elsewhere in the document without bumping this value still blocks it.
@@ -253,6 +253,10 @@ account) doesn't follow this document's pattern:
   `has_module(slug)`.
 - **`src/server/` is a third code folder**, at the same level as `src/shared/` and
   `src/features/`, with no prior mention in this document and no convention of its own.
+  CODEOWNERS now covers all of `src/`, which brings this folder, its routes under
+  `src/app/api/sales-native/`, and its page under `src/app/(app)/sales-native/` under the same
+  review requirement as everything else — closing the gap the previous, narrower listing
+  (`src/features/` and `src/server/` only) would have left open here.
 - **The route name and the folder name don't match** (`sales-native` the route, `native-sales`
   the feature), and they coexist with `/sales` (`src/app/(app)/sales/`), a second sales route
   with no documented relationship between the two.
@@ -326,6 +330,61 @@ supabase/
   config.toml  migrations/  seed/  prechecks/  rollback/  checks/
 ```
 
+**Where a feature's backend logic lives, by role, not by feature:**
+
+- **`route.ts` is already this project's controller** — the HTTP-facing layer, kept thin on
+  purpose (see "Thin routes" under Code conventions). It is not renamed and nothing new competes
+  with it for that name.
+- **`service/`** — what a thin `route.ts` actually calls: validates input, authorizes beyond the
+  base session guard, and orchestrates. This is the layer that decides *what* to do; it is the
+  piece this project does not yet name consistently, which is why most of it still lives inline
+  inside `route.ts` today instead of its own module (see the `route.ts` debt under "Data
+  access").
+- **`repository/`** — the only files allowed to talk to the database. Pure queries, no business
+  rules. This is what `src/features/medical/data/pacientes.ts` already is in substance (it
+  imports `supabase`/`TABLES` and exposes named functions like `listPacientes`), even though
+  today it is named `data/`, not `repository/` — see the renaming below.
+- Pure types/DTOs are none of the above and never live inside `repository/` or `service/` —
+  they go in the feature's own `types.ts` (8 of the 13 features have one at their root today;
+  `billing-v2`, `home`, `meet`, `native-sales`, and `stratix-mkt` don't).
+
+**Where this code lives, physically:** logic used by only one endpoint can sit right beside its
+`route.ts` (`src/app/api/tasks/availability/` already does this, with its own `helpers/` and
+`repository/`) — that's correct, not a shortcut. Logic a feature's own UI also needs lives
+inside the feature, `src/features/<module>/`. Either one promotes to `src/shared/` only once a
+**second** feature needs the exact same piece (see the next section) — never before, and never
+just because it touches a database. A top-level `src/server/` beside `shared/` and `features/`,
+used almost entirely by one feature (a few `src/app/api/admin/` routes and `middleware.ts` also
+import from it), is the Sales Native anti-pattern documented as debt above, not a third
+legitimate home.
+
+**Known debt, corrected after checking the actual files (not just the folder names):**
+`src/features/tasks/server/` and `src/features/medical/data/` are *not* two names for the same
+role — `src/features/tasks/server/assignment-email.ts` builds an email body and never touches
+the database; `src/features/medical/data/pacientes.ts` is the real repository. That same
+folder does hold one file that mixes every role at once:
+`src/features/tasks/server/notifications/index.ts` queries and updates four tables through
+`supabaseAdmin`, decides whether the assignment still stands, and sends through Resend, all in
+one function. Two real collisions exist instead: `src/features/tasks/data/availability/` holds
+no database access at all — DTO types plus two browser `fetch` adapters for the availability
+endpoint (`fetch-visible/`, `save-own/`) — while `src/features/medical/data/` (like
+`src/shared/data/`) holds actual repositories; the same word, `data`, already means two
+different things in this repo. And `src/app/api/tasks/availability/repository/` mixes roles
+under the one name `repository/`. Of its seven modules only `load-viewer/index.ts` is a pure
+query; `load-response/index.ts` calls one RPC and maps its rows; `save-rpc/index.ts` calls one
+RPC but also turns its error into the HTTP response; `respond-with-availability/index.ts`
+builds the HTTP response; `authorize-viewer/index.ts` authorizes; and `serve-request/index.ts`
+(calls `authorizeViewer`, then branches to `respondWithAvailability` or `storeRanges`) and
+`store-ranges/index.ts` (parses the body, calls `saveRpc`, then `respondWithAvailability`)
+orchestrate — what this document now calls `service/`, not `repository/`. **Decision:
+`repository/` stays strict, database access only;
+orchestration is `service/`, never the other way around.** None of this forces an immediate
+rename — a feature or endpoint touched for another reason adopts the strict meaning as part of
+that change. **Open, on purpose:** this section fixes what each layer may contain, not whether
+`service/` (or any other folder name here) is the name a Next.js App Router codebase like this
+one should actually use — that comparison against outside convention hasn't been done yet. Don't
+read the names themselves as settled; only the strict/orchestration split is.
+
 ## `src/shared/`: reuse, don't duplicate
 
 `src/shared/` is the folder for components, hooks, and utilities **shared across business
@@ -382,6 +441,22 @@ in `src/app/api/sales-native/` and 12 in `src/app/api/admin/` — the heaviest c
 Sales (native), already its own known debt (see below), followed by `admin`. None of the 91
 imports from `@/shared/data/`.
 
+**Known debt: the client singleton is named after its vendor, not its role.** `src/shared/db/`
+exports it as `supabase` (`supabase.ts`, the browser client). A repository hiding it behind
+named functions (`listPacientes`, `getPaciente`) is correct encapsulation — a caller outside
+`repository/` should never need to know which database library answers the call, so that
+swapping it only changes the implementation inside the singleton and the repositories that wrap
+it, nothing that calls them. A name that announces the vendor invites exactly the opposite — it
+reads as safe to import and call directly from anywhere, which is what the feature files listed
+above already do (47 files import it today besides the `src/shared/db/` barrel, 21 of them under
+`src/features/`). The 42 `route.ts`
+files are the same problem through a different export: none of them imports this singleton —
+they run on the server and call `supabaseAdmin` (31 of them) or the SSR client — so renaming
+`supabase.ts` alone changes nothing for them. **Rename target: `db.ts`, exported as `db`.** Not
+a functional change by itself, and not required before anything else — but a file touched for
+another reason moves to the new name as part of that change (which needs both names exported
+during the transition), same as the `repository/` rename above.
+
 ## Authentication flow
 
 1. User enters their email → corporate-domain validation on the client
@@ -424,6 +499,20 @@ imports from `@/shared/data/`.
   code — until that catalog exists, the fixed name in
   `src/features/tasks/utils/report-html/disclaimer/constants.ts` is
   known, unfixed debt, tracked right here (not in a personal `.todo`).
+- **No file in this repo instructs an AI agent to skip human review or authorization.** It
+  happened once, across two open pull requests: review documents in `corazon-salud-portal`'s
+  PR #1 (not this repo), with wording like "no Wagner dependency" and "No repeat authorization
+  is requested", and this repo's own PR #211, whose deployment-plan document says authorization
+  "must not be requested again" — aimed at agents working on a future change, not at a person.
+  Neither was merged to `main` when this was written. If found anywhere, it gets
+  removed and treated as an incident, not kept as a recorded decision — no file gets to lower
+  the bar on review for whoever reads it next, human or agent.
+- **A change to the content of an email, SMS, or notification sent to a patient or customer
+  checks `docs/compliance/vendor-baa-review.md` before merging**, and updates it if the vendor,
+  the data in the message, or the suitability decision changed. It happened once (PR #211, still
+  open when this was written, adds six new patient-facing email types through Resend — already
+  on record there as "NOT SUITABLE FOR PHI" since before this PR's migrations existed) without
+  touching that document.
 
 
 ## Backup principal — Issue #212
