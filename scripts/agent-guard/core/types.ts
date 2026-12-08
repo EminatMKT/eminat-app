@@ -36,7 +36,9 @@ export type RulesFile = {
   rules: Rule[]
 }
 type Committed = { committed: string[]; changed: string[] }
-export type Context = Record<'cwd' | 'root' | 'branch', string> & Committed
+export type DocVersions = { base: string | null; head: string | null }
+type DocContent = { docContent: Record<string, DocVersions> }
+export type Context = Record<'cwd' | 'root' | 'branch', string> & Committed & DocContent
 export type GuardRequest = { command?: string; paths?: string[] }
 export type Verdict = { decision: string; rule: string | null; message: string }
 export type Peeled = { env: string[]; words: string[] }
@@ -45,6 +47,6 @@ export type Piece = { operator?: string; word?: string }
 export type GitCommand = { configs: string[]; sub: string; args: string[] }
 export type Matcher = (command: Command, rule: Rule, context?: Context) => boolean
 export type PathSource = (rule: Rule, context: Context) => string[]
-type CaseField = 'command' | 'path' | 'rule' | 'branch'
+type CaseField = 'command' | 'path' | 'rule' | 'branch' | 'markerBase' | 'markerHead'
 type Expected = { expect: string; changed?: string[] }
 export type CaseRow = Partial<Record<CaseField, string>> & Expected

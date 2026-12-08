@@ -195,15 +195,15 @@
       "doc": "AGENTS.md",
       "areas": [
         "src/shared/**", "src/shared/auth/permissions/**", "src/shared/db/env*.ts",
-        "supabase/migrations/**", "src/features/*/index*", "scripts/agent-guard/**",
-        ".github/workflows/**", "package.json"
+        "supabase/migrations/**", "src/features/**", "src/app/(app)/*/page.tsx",
+        "scripts/agent-guard/**", ".github/workflows/**", "package.json"
       ],
       "exceptFlags": ["--dry-run", "-n"],
       "route": "agentsDoc",
       "codex": "forbidden",
       "does": {
-        "es": "este push sube una rama que cambia áreas que documenta `AGENTS.md` (módulos, permisos, entornos, migraciones, protecciones, workflows o `package.json`) sin actualizar `AGENTS.md` en la misma rama.",
-        "en": "this push sends a branch that changes areas `AGENTS.md` documents (modules, permissions, environments, migrations, guardrails, workflows or `package.json`) without updating `AGENTS.md` in the same branch."
+        "es": "este push sube una rama que cambia áreas que documenta `AGENTS.md` (módulos, permisos, entornos, migraciones, protecciones, workflows o `package.json`) o cualquier archivo dentro de un feature (`src/features/`) sin actualizar `AGENTS.md` en la misma rama — el cambio puede introducir un módulo, un patrón o una desviación de una convención ya escrita acá; revisar si amerita documentarlo antes de seguir.",
+        "en": "this push sends a branch that changes areas `AGENTS.md` documents (modules, permissions, environments, migrations, guardrails, workflows or `package.json`) or any file inside a feature (`src/features/`) without updating `AGENTS.md` in the same branch — the change may introduce a module, a pattern or a deviation from a convention already written here; check whether it warrants documenting before continuing."
       }
     },
     {

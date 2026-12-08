@@ -11,6 +11,7 @@ import {
 import ask from './ask'
 import changed from './changed'
 import { BRANCH_ARGS, LS_TREE, TOPLEVEL } from './constants'
+import docContent from './doc-content'
 
 const committedRules = RULES.rules.filter((rule) => rule.kind === COMMITTED_FILES)
 const watched = committedRules.flatMap((rule) => rule.paths)
@@ -28,6 +29,7 @@ const placeOf = (here: string, root: string) => ({
   branch: ask(BRANCH_ARGS, here) ?? NOTHING,
   committed: committed(root),
   changed: changed(root),
+  docContent: docContent(root),
 })
 
 /** Where a hook call stands: its directory, checkout root, branch and the two file lists. */
