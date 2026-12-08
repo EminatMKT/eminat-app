@@ -1,16 +1,24 @@
 # Code owners for governance/production-sensitive paths.
 #
 # These paths require approval from a verified owner listed here, not from
-# any collaborator with write access (see AGENTS.md, "Prohibiciones duras"
+# any collaborator with write access (see AGENTS.md, "Hard prohibitions"
 # and the note on separation of duties). Only real accounts with a verifiable
 # public footprint belong on this list — never the shared admin account, and
 # never an account with no history.
 #
+# Enforcement lives in the GitHub ruleset for `main` (require_code_owner_review),
+# not in this file alone: without that setting on, this list is advisory only.
+#
 # Changing this list also requires approval from a current owner: this file
 # protects itself.
 
-/supabase/              @WSmithDR
-/.github/workflows/     @WSmithDR
-/.github/CODEOWNERS     @WSmithDR
-/AGENTS.md              @WSmithDR
-/scripts/agent-guard/   @WSmithDR
+/supabase/                                @WSmithDR
+/.github/workflows/                       @WSmithDR
+/.github/CODEOWNERS                       @WSmithDR
+/AGENTS.md                                 @WSmithDR
+/scripts/agent-guard/                     @WSmithDR
+/scripts/production-backup/               @WSmithDR
+/scripts/backup-principal-provisioning/   @WSmithDR
+/docs/governance/                         @WSmithDR
+/docs/compliance/                         @WSmithDR
+/src/                                     @WSmithDR
