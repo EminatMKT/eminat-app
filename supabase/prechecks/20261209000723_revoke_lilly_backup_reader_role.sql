@@ -22,7 +22,7 @@ BEGIN
   RETURN;
  END IF;
  IF r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication THEN
-  RAISE EXCEPTION 'BACKUP_ROLE_REVOKE_DRIFT_REQUIRES_REVIEW';
+  RAISE EXCEPTION 'BACKUP_ROLE_REVOKE_PRECHECK_DRIFT_REQUIRES_REVIEW';
  END IF;
  IF (SELECT count(*) FROM pg_catalog.pg_auth_members WHERE member = r.oid) <> 1
     OR NOT EXISTS (
