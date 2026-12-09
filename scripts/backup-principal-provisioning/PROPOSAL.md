@@ -1,6 +1,6 @@
 # Dedicated backup-principal execution proposal — Issue #212
 
-Status: INERT, NOT ACCEPTED OR ACTIVATED. Prepared against main24d07f763910dc563d47f50d55a7f11f15f17a07. No AGENTS.md, .github/workflows, Native Sales validator, existing service, application, SQL or grant is changed. The four existing SQL inputs and their completed reviews/isolated PASS are reused without repetition.
+Status: INERT, NOT ACCEPTED OR ACTIVATED, AND NOW SUPERSEDED. Prepared against main24d07f763910dc563d47f50d55a7f11f15f17a07. No AGENTS.md, .github/workflows, Native Sales validator, existing service, application, SQL or grant is changed. The four existing SQL inputs and their completed reviews/isolated PASS are reused without repetition. Superseded: the role this mechanism provisions, `lilly_backup_reader`, was formally retired by `supabase/migrations/20261209000723_revoke_lilly_backup_reader_role.sql` -- native platform backup (verified via a real restore test) covers the need instead. `runner.py`'s `main()` now stops unconditionally before doing anything else, so this mechanism cannot run even if it were ever wired into a real workflow. Kept for historical/review record, not deleted.
 
 ## Exact implementation boundary
 

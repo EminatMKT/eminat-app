@@ -8,6 +8,11 @@
 -- which this repo's committed-migrations guard keeps untouched regardless of whether it was
 -- ever applied anywhere.
 -- Idempotent: safe to run whether or not the role was ever created, in any environment.
+-- Sequencing risk: 20261202000000_lilly_backup_reader.sql is still pending/unapplied in
+-- production as of this writing. If a production maintainer applies pending migrations as one
+-- batch, create-then-drop happens safely within the same session. If applied as two separate
+-- operations, the role could transiently exist in production between them. Whoever applies
+-- this should apply both migrations together, in the same session.
 BEGIN;
 SET LOCAL lock_timeout = '1000ms';
 SET LOCAL statement_timeout = '10000ms';
@@ -21,13 +26,9 @@ BEGIN
  IF r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication THEN
   RAISE EXCEPTION 'BACKUP_ROLE_REVOKE_DRIFT_REQUIRES_REVIEW';
  END IF;
- IF EXISTS (
-  SELECT 1 FROM pg_catalog.pg_auth_members a
-  JOIN pg_catalog.pg_roles parent ON parent.oid = a.roleid
-  WHERE a.member = r.oid AND parent.rolname = 'pg_read_all_data'
- ) THEN
-  REVOKE pg_read_all_data FROM lilly_backup_reader;
- END IF;
+ -- No explicit REVOKE of pg_read_all_data here: DROP ROLE removes the role's memberships on
+ -- its own, and an explicit REVOKE would silently no-op if the membership were granted by a
+ -- different grantor. The precheck already confirms the membership shape before this runs.
  DROP ROLE lilly_backup_reader;
 END;
 $revoke$;
