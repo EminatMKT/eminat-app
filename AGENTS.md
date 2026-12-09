@@ -10,7 +10,7 @@ Codex, opencode, etc.).
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
 >
-> **Reviewed current through:** `b768924b`. The guard
+> **Reviewed current through:** `f35f6f16`. The guard
 > (`agents-md-current`) compares this value against `origin/main`'s, not whether the file was
 > touched: bumping it on the branch that touches an area documented here is what unblocks the
 > push — an edit elsewhere in the document without bumping this value still blocks it.
