@@ -10,14 +10,14 @@ DO $precheck$
 DECLARE r record;
 BEGIN
  IF current_database() <> 'postgres' THEN
-  RAISE EXCEPTION 'BACKUP_DATABASE_MISMATCH';
+  RAISE EXCEPTION 'BACKUP_REVOKE_DATABASE_MISMATCH';
  END IF;
  SELECT * INTO r FROM pg_catalog.pg_roles WHERE rolname = 'lilly_backup_reader';
  IF NOT FOUND THEN
   RETURN;
  END IF;
  IF r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication THEN
-  RAISE EXCEPTION 'BACKUP_ROLE_DRIFT_REQUIRES_REVIEW';
+  RAISE EXCEPTION 'BACKUP_ROLE_REVOKE_DRIFT_REQUIRES_REVIEW';
  END IF;
 END;
 $precheck$;
