@@ -1,5 +1,9 @@
 # INERT PROPOSAL ONLY. Not an active workflow; no activation/dispatch by the agent.
 # Target name is a binding contract for maintainer governance, not a copy instruction.
+# SUPERSEDED: the role runner.py provisions, `lilly_backup_reader`, was formally retired by
+# supabase/migrations/20261209000723_revoke_lilly_backup_reader_role.sql; native platform
+# backup (verified via a real restore test) covers the need instead. runner.py's main() now
+# stops unconditionally, so wiring this proposed workflow in would still never run it.
 name: Backup principal protected provisioning
 on:
   workflow_dispatch:

@@ -1,4 +1,12 @@
-"""Inert reviewed-mechanism proposal. Production maintainer execution only."""
+"""Inert reviewed-mechanism proposal. Production maintainer execution only.
+
+SUPERSEDED, PERMANENTLY DISABLED: the specific role this mechanism was built to provision,
+`lilly_backup_reader`, was formally retired by
+supabase/migrations/20261209000723_revoke_lilly_backup_reader_role.sql -- a documented decision
+that the database platform's own native daily backup (verified via a real restore test) covers
+the need instead. This file is kept intact for historical/review record only; see the
+unconditional stop at the top of main().
+"""
 import hashlib
 import json
 import os
@@ -109,6 +117,13 @@ ROLLBACK;
 
 
 def main():
+    # SUPERSEDED: lilly_backup_reader, the role this mechanism provisions, was formally
+    # retired by supabase/migrations/20261209000723_revoke_lilly_backup_reader_role.sql --
+    # native platform backup (verified via a real restore test) covers the need instead. This
+    # mechanism must never actually run again, regardless of any future wiring, admitted
+    # inputs or governance disposition. Unconditional: no environment variable or input can
+    # bypass this.
+    require(False, 'ROLE_PROPOSAL_SUPERSEDED_BY_NATIVE_BACKUP_DECISION')
     # No command-line URL, arbitrary path or SQL entry point is offered.
     require(sys.argv[1:] == [], 'ARGUMENTS_REJECTED')
     root = Path(__file__).resolve().parents[2]

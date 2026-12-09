@@ -10,7 +10,7 @@ Codex, opencode, etc.).
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
 >
-> **Reviewed current through:** `b768924b`. The guard
+> **Reviewed current through:** `f35f6f16`. The guard
 > (`agents-md-current`) compares this value against `origin/main`'s, not whether the file was
 > touched: bumping it on the branch that touches an area documented here is what unblocks the
 > push — an edit elsewhere in the document without bumping this value still blocks it.
@@ -523,3 +523,14 @@ not here. **Current disposition: BLOCKED for operational activation** — that d
 being merged does not by itself authorize any execution; what's missing is an actually
 admissible execution/admission vehicle, independently reviewed, per this same AGENTS.md. This
 section does not relax any hard prohibition above.
+
+**`lilly_backup_reader` specifically: retired.** The one role `scripts/backup-principal-provisioning/`
+was built to provision, `lilly_backup_reader`, was formally retired via
+`supabase/migrations/20261209000723_revoke_lilly_backup_reader_role.sql`. Native Supabase Pro
+daily backups (verified via a real restore test) cover the need that role was meant to serve
+instead. `scripts/backup-principal-provisioning/` is kept on disk for historical/review
+record — it is not deleted — but it is now functionally disabled (superseded): `runner.py`'s
+`main()` stops unconditionally before doing anything else, so the mechanism cannot run even if
+someone later wires it into a real workflow. This retires only that specific role and mechanism
+— it does **not** change this section's "BLOCKED for operational activation" disposition for
+Issue #212's broader admission question, which remains open and unrelated to this role.
