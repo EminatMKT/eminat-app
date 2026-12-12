@@ -1,4 +1,4 @@
-import { redeemComplimentary, complimentaryCoverage, membershipColumns, membershipPdfColumns } from '@/server/sales-native/complimentary'
+import { redeemComplimentary, complimentaryCoverage, membershipColumns, legacyMembershipColumns, coveredMembershipColumns, membershipPdfColumns, legacyMembershipPdfColumns, coveredMembershipPdfColumns } from '@/server/sales-native/complimentary'
 import { readJsonObject } from '@/server/read-json-object'
 import { recordSecurityEvent } from '@/server/security-audit'
 import { randomBytes, createHash, createHmac } from 'node:crypto'
@@ -118,17 +118,25 @@ export async function GET(request: Request, { params }: Route) {
   if (resource === 'membership') {
     if (!patient.identity) return respond({ data: null })
     const admin = supabaseAdmin({ noStore: true })
-    const { data: real, error } = await admin.from('sales_memberships')
-      .select(membershipColumns())
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', false)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    // Supabase's select parser needs one literal projection per query.
+    const identity = patient.identity
+    const readMembership = async (demo: boolean) => {
+      const columns = membershipColumns()
+      const table = admin.from('sales_memberships')
+      if (columns === legacyMembershipColumns) {
+        return table.select(legacyMembershipColumns)
+          .eq('organization_id', identity.organization_id)
+          .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+          .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      }
+      return table.select(coveredMembershipColumns)
+        .eq('organization_id', identity.organization_id)
+        .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    }
+    const { data: real, error } = await readMembership(false)
     if (error) return unavailable()
-    const fallback = real ? null : await admin.from('sales_memberships')
-      .select(membershipColumns())
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', true)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const fallback = real ? null : await readMembership(true)
     const data = real ?? fallback?.data
     if (fallback?.error) return unavailable()
     if (!data) return respond({ data: null })
@@ -239,17 +247,25 @@ export async function GET(request: Request, { params }: Route) {
         (params.has('language') && !['es','en'].includes(params.get('language') ?? '')) ||
         (params.has('memberId') && !uuidPattern.test(params.get('memberId') ?? ''))) return invalid()
     const admin = supabaseAdmin({ noStore: true })
-    const { data: real, error } = await admin.from('sales_memberships')
-      .select(membershipPdfColumns())
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', false)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    // Supabase's select parser needs one literal projection per query.
+    const identity = patient.identity
+    const readMembership = async (demo: boolean) => {
+      const columns = membershipPdfColumns()
+      const table = admin.from('sales_memberships')
+      if (columns === legacyMembershipPdfColumns) {
+        return table.select(legacyMembershipPdfColumns)
+          .eq('organization_id', identity.organization_id)
+          .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+          .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      }
+      return table.select(coveredMembershipPdfColumns)
+        .eq('organization_id', identity.organization_id)
+        .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    }
+    const { data: real, error } = await readMembership(false)
     if (error) return unavailable()
-    const fallback = real ? null : await admin.from('sales_memberships')
-      .select(membershipPdfColumns())
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', true)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const fallback = real ? null : await readMembership(true)
     if (fallback?.error) return unavailable()
     const data = real ?? fallback?.data
     if (!data?.code || data.status !== 'ACTIVE')
