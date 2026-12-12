@@ -10,7 +10,7 @@ Codex, opencode, etc.).
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
 >
-> **Reviewed current through:** `f35f6f16`. The guard
+> **Reviewed current through:** `13f39e6d`. The guard
 > (`agents-md-current`) compares this value against `origin/main`'s, not whether the file was
 > touched: bumping it on the branch that touches an area documented here is what unblocks the
 > push — an edit elsewhere in the document without bumping this value still blocks it.
@@ -550,3 +550,14 @@ record — it is not deleted — but it is now functionally disabled (superseded
 someone later wires it into a real workflow. This retires only that specific role and mechanism
 — it does **not** change this section's "BLOCKED for operational activation" disposition for
 Issue #212's broader admission question, which remains open and unrelated to this role.
+
+## Complimentary membership release
+
+The LILLY administrator UI and server use NEXT_PUBLIC_LILLY_COMPLIMENTARY_ENABLED
+and LILLY_COMPLIMENTARY_ENABLED respectively. LILLY_COMPLIMENTARY_SCHEMA_READY
+controls reads and is required for issuance and redemption. Keep all three off until the reviewed
+complimentary memberships and hardening migrations, prechecks, checks and
+recovery evidence are accepted. Keep schema readiness on once coverage exists,
+including when issuance and redemption are paused. Patient redemption uses the verified patient
+session, organization and assigned code. Preserve paid billing and all existing
+access controls. This release sends no complimentary patient notifications.

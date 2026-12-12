@@ -1,3 +1,4 @@
+import { redeemComplimentary, complimentaryCoverage, membershipColumns, legacyMembershipColumns, coveredMembershipColumns, membershipPdfColumns, legacyMembershipPdfColumns, coveredMembershipPdfColumns } from '@/server/sales-native/complimentary'
 import { readJsonObject } from '@/server/read-json-object'
 import { recordSecurityEvent } from '@/server/security-audit'
 import { randomBytes, createHash, createHmac } from 'node:crypto'
@@ -117,17 +118,25 @@ export async function GET(request: Request, { params }: Route) {
   if (resource === 'membership') {
     if (!patient.identity) return respond({ data: null })
     const admin = supabaseAdmin({ noStore: true })
-    const { data: real, error } = await admin.from('sales_memberships')
-      .select('id,plan,membership_type,duration,status,issued_at,expires_at,code,visit_fee_cents')
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', false)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    // Supabase's select parser needs one literal projection per query.
+    const identity = patient.identity
+    const readMembership = async (demo: boolean) => {
+      const columns = membershipColumns()
+      const table = admin.from('sales_memberships')
+      if (columns === legacyMembershipColumns) {
+        return table.select(legacyMembershipColumns)
+          .eq('organization_id', identity.organization_id)
+          .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+          .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      }
+      return table.select(coveredMembershipColumns)
+        .eq('organization_id', identity.organization_id)
+        .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    }
+    const { data: real, error } = await readMembership(false)
     if (error) return unavailable()
-    const fallback = real ? null : await admin.from('sales_memberships')
-      .select('id,plan,membership_type,duration,status,issued_at,expires_at,code,visit_fee_cents')
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', true)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const fallback = real ? null : await readMembership(true)
     const data = real ?? fallback?.data
     if (fallback?.error) return unavailable()
     if (!data) return respond({ data: null })
@@ -136,7 +145,9 @@ export async function GET(request: Request, { params }: Route) {
       .eq('membership_id', data.id).eq('status', 'ACTIVE')
     if (membersError || !members) return unavailable()
     const primary = members.find(member => member.relationship === 'PRIMARY')
-    return respond({ data: { ...data, primary_member_code: primary?.member_code ?? data.code,
+    let coverage
+    try { coverage=await complimentaryCoverage(data,patient.identity.organization_id) } catch { return unavailable() }
+    return respond({ data: { ...data,...coverage, primary_member_code: primary?.member_code ?? data.code,
       covered_members: members.length, qa_synthetic: !real } })
   }
   if (resource === 'familyaddition') {
@@ -236,21 +247,32 @@ export async function GET(request: Request, { params }: Route) {
         (params.has('language') && !['es','en'].includes(params.get('language') ?? '')) ||
         (params.has('memberId') && !uuidPattern.test(params.get('memberId') ?? ''))) return invalid()
     const admin = supabaseAdmin({ noStore: true })
-    const { data: real, error } = await admin.from('sales_memberships')
-      .select('id,code,first_name,last_name,plan,membership_type,duration,issued_at,expires_at,status')
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', false)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    // Supabase's select parser needs one literal projection per query.
+    const identity = patient.identity
+    const readMembership = async (demo: boolean) => {
+      const columns = membershipPdfColumns()
+      const table = admin.from('sales_memberships')
+      if (columns === legacyMembershipPdfColumns) {
+        return table.select(legacyMembershipPdfColumns)
+          .eq('organization_id', identity.organization_id)
+          .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+          .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      }
+      return table.select(coveredMembershipPdfColumns)
+        .eq('organization_id', identity.organization_id)
+        .eq('primary_contact_id', identity.contact_id).eq('is_demo', demo)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    }
+    const { data: real, error } = await readMembership(false)
     if (error) return unavailable()
-    const fallback = real ? null : await admin.from('sales_memberships')
-      .select('id,code,first_name,last_name,plan,membership_type,duration,issued_at,expires_at,status')
-      .eq('organization_id', patient.identity.organization_id)
-      .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', true)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    const fallback = real ? null : await readMembership(true)
     if (fallback?.error) return unavailable()
     const data = real ?? fallback?.data
     if (!data?.code || data.status !== 'ACTIVE')
       return respond({ code: 'MEMBERSHIP_NOT_FOUND' }, 404)
+    let verifiedCoverage
+    try { verifiedCoverage=await complimentaryCoverage(data,patient.identity.organization_id) } catch { return unavailable() }
+    if (verifiedCoverage.status!=='ACTIVE') return respond({code:'MEMBERSHIP_NOT_FOUND'},404)
     const memberId = params.get('memberId')
     const memberQuery = admin.from('sales_household_members')
       .select('id,contact_id,relationship,code,member_code')
@@ -277,6 +299,7 @@ export async function GET(request: Request, { params }: Route) {
       locale:params.get('language') === 'en' ? 'en' : 'es',
       issuedAt: data.issued_at, expiresAt: data.expires_at,
       qaSynthetic: !real,
+      fundingType:'funding_type' in data && data.funding_type === 'COMPLIMENTARY' ? 'COMPLIMENTARY' : 'PAID',benefitMonths:'benefit_duration_months' in verifiedCoverage?verifiedCoverage.benefit_duration_months:undefined,
       status: data.status === 'ACTIVE' && data.expires_at < new Date().toISOString().slice(0, 10)
         ? 'EXPIRED' : data.status,
     })
@@ -444,6 +467,11 @@ export async function POST(request: Request, { params }: Route) {
   }
   const patient = await authenticate(request)
   if (!patient) return respond({ code: 'AUTHENTICATION_REQUIRED' }, 401)
+  if (resource === 'complimentary') {
+    const organization=patient.identity?.organization_id??scope()?.organization
+    if (!organization) return unavailable()
+    return redeemComplimentary(patient.authId,organization,body)
+  }
   if (resource === 'logout') {
     const handle = (request.headers.get('authorization') ?? '').slice(8)
     const { error } = await supabaseAdmin({ noStore: true }).from('sales_patient_sessions')
