@@ -1,9 +1,24 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 const mocks=vi.hoisted(()=>({rpc:vi.fn()}))
 vi.mock('@/shared/db/supabaseAdmin',()=>({supabaseAdmin:()=>({rpc:mocks.rpc})}))
-import {complimentaryCode,complimentaryDigest,codeInput,redeemComplimentary,complimentaryInput} from './complimentary'
+import {membershipColumns,membershipPdfColumns,complimentaryEnabled,complimentaryCode,complimentaryDigest,codeInput,redeemComplimentary,complimentaryInput} from './complimentary'
 describe('complimentary patient boundary',()=>{
- beforeEach(()=>{vi.stubEnv('LILLY_COMPLIMENTARY_ENABLED','true');mocks.rpc.mockReset()})
+ beforeEach(()=>{vi.stubEnv('LILLY_COMPLIMENTARY_SCHEMA_READY','true');vi.stubEnv('LILLY_COMPLIMENTARY_ENABLED','true');mocks.rpc.mockReset()})
+ it('preserves existing reads and blocks redemption until both migrations are verified',async()=>{
+  vi.stubEnv('LILLY_COMPLIMENTARY_SCHEMA_READY',undefined)
+  for(const columns of [membershipColumns(),membershipPdfColumns()]){
+   expect(columns).not.toMatch(/funding_type|complimentary_benefit_id/)
+  }
+  expect((await redeemComplimentary('auth','org',{})).status).toBe(404)
+  expect(mocks.rpc).not.toHaveBeenCalled()
+ })
+ it('keeps existing complimentary coverage visible when new issuance stops',()=>{
+  vi.stubEnv('LILLY_COMPLIMENTARY_ENABLED','false')
+  expect(complimentaryEnabled()).toBe(false)
+  for(const columns of [membershipColumns(),membershipPdfColumns()]){
+   expect(columns).toContain('funding_type,complimentary_benefit_id')
+  }
+ })
  it('generates distinct 256-bit codes and stable digests without retaining plaintext',()=>{
   const codes=new Set(Array.from({length:200},complimentaryCode));expect(codes.size).toBe(200)
   for(const code of Array.from(codes)){expect(codeInput.safeParse({code,preview:true}).success).toBe(true);expect(complimentaryDigest(code)).toMatch(/^[a-f0-9]{64}$/)}

@@ -7,7 +7,7 @@ const base={organizationId:'11111111-1111-4111-8111-111111111111',memberId:'2222
 const issue={action:'ISSUE',requestKey:'33333333-3333-4333-8333-333333333333',plan:'PLUS',months:6,reason:'Community',contactId:null,campaign:'Outreach',method:'REDEMPTION_CODE',validFrom:'2026-01-01T00:00:00Z',redeemBefore:'2027-01-01T00:00:00Z'}
 const send=(body:unknown)=>POST(new Request('https://app.invalid/api/sales-native/complimentary',{method:'POST',body:JSON.stringify(body)}))
 describe('complimentary CRM permissions and issuance',()=>{
- beforeEach(()=>{vi.stubEnv('LILLY_COMPLIMENTARY_ENABLED','true');mocks.actor.mockReset().mockResolvedValue(base);mocks.rpc.mockReset();mocks.contact.mockReset()})
+ beforeEach(()=>{vi.stubEnv('LILLY_COMPLIMENTARY_SCHEMA_READY','true');vi.stubEnv('LILLY_COMPLIMENTARY_ENABLED','true');mocks.actor.mockReset().mockResolvedValue(base);mocks.rpc.mockReset();mocks.contact.mockReset()})
  it.each(['SELLER','FINANCE','AUDITOR','SALES_MANAGER'])('denies %s before touching data',async role=>{
   mocks.actor.mockResolvedValue({...base,role});expect((await send(issue)).status).toBe(403);expect((await GET(new Request('https://app.invalid/api/sales-native/complimentary'))).status).toBe(403);expect(mocks.rpc).not.toHaveBeenCalled()
  })

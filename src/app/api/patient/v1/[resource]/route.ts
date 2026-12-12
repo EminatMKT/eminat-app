@@ -1,4 +1,4 @@
-import { redeemComplimentary, complimentaryCoverage } from '@/server/sales-native/complimentary'
+import { redeemComplimentary, complimentaryCoverage, membershipColumns, membershipPdfColumns } from '@/server/sales-native/complimentary'
 import { readJsonObject } from '@/server/read-json-object'
 import { recordSecurityEvent } from '@/server/security-audit'
 import { randomBytes, createHash, createHmac } from 'node:crypto'
@@ -119,13 +119,13 @@ export async function GET(request: Request, { params }: Route) {
     if (!patient.identity) return respond({ data: null })
     const admin = supabaseAdmin({ noStore: true })
     const { data: real, error } = await admin.from('sales_memberships')
-      .select('id,plan,membership_type,duration,status,issued_at,expires_at,code,visit_fee_cents,funding_type,complimentary_benefit_id')
+      .select(membershipColumns())
       .eq('organization_id', patient.identity.organization_id)
       .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', false)
       .order('created_at', { ascending: false }).limit(1).maybeSingle()
     if (error) return unavailable()
     const fallback = real ? null : await admin.from('sales_memberships')
-      .select('id,plan,membership_type,duration,status,issued_at,expires_at,code,visit_fee_cents,funding_type,complimentary_benefit_id')
+      .select(membershipColumns())
       .eq('organization_id', patient.identity.organization_id)
       .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', true)
       .order('created_at', { ascending: false }).limit(1).maybeSingle()
@@ -240,13 +240,13 @@ export async function GET(request: Request, { params }: Route) {
         (params.has('memberId') && !uuidPattern.test(params.get('memberId') ?? ''))) return invalid()
     const admin = supabaseAdmin({ noStore: true })
     const { data: real, error } = await admin.from('sales_memberships')
-      .select('id,code,first_name,last_name,plan,membership_type,duration,issued_at,expires_at,status,funding_type,complimentary_benefit_id')
+      .select(membershipPdfColumns())
       .eq('organization_id', patient.identity.organization_id)
       .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', false)
       .order('created_at', { ascending: false }).limit(1).maybeSingle()
     if (error) return unavailable()
     const fallback = real ? null : await admin.from('sales_memberships')
-      .select('id,code,first_name,last_name,plan,membership_type,duration,issued_at,expires_at,status,funding_type,complimentary_benefit_id')
+      .select(membershipPdfColumns())
       .eq('organization_id', patient.identity.organization_id)
       .eq('primary_contact_id', patient.identity.contact_id).eq('is_demo', true)
       .order('created_at', { ascending: false }).limit(1).maybeSingle()
@@ -283,7 +283,7 @@ export async function GET(request: Request, { params }: Route) {
       locale:params.get('language') === 'en' ? 'en' : 'es',
       issuedAt: data.issued_at, expiresAt: data.expires_at,
       qaSynthetic: !real,
-      fundingType:data.funding_type,benefitMonths:'benefit_duration_months' in verifiedCoverage?verifiedCoverage.benefit_duration_months:undefined,
+      fundingType:'funding_type' in data && data.funding_type === 'COMPLIMENTARY' ? 'COMPLIMENTARY' : 'PAID',benefitMonths:'benefit_duration_months' in verifiedCoverage?verifiedCoverage.benefit_duration_months:undefined,
       status: data.status === 'ACTIVE' && data.expires_at < new Date().toISOString().slice(0, 10)
         ? 'EXPIRED' : data.status,
     })

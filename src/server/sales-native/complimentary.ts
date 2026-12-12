@@ -3,7 +3,15 @@ import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/shared/db/supabaseAdmin'
 
-export const complimentaryEnabled = () => process.env.LILLY_COMPLIMENTARY_ENABLED === 'true'
+// Keep schema awareness independent of the issuance/redemption kill switch.
+export const complimentarySchemaReady = () => process.env.LILLY_COMPLIMENTARY_SCHEMA_READY === 'true'
+export const complimentaryEnabled = () => complimentarySchemaReady() && process.env.LILLY_COMPLIMENTARY_ENABLED === 'true'
+export const membershipColumns = () => complimentarySchemaReady()
+  ? 'id,plan,membership_type,duration,status,issued_at,expires_at,code,visit_fee_cents,funding_type,complimentary_benefit_id'
+  : 'id,plan,membership_type,duration,status,issued_at,expires_at,code,visit_fee_cents'
+export const membershipPdfColumns = () => complimentarySchemaReady()
+  ? 'id,code,first_name,last_name,plan,membership_type,duration,issued_at,expires_at,status,funding_type,complimentary_benefit_id'
+  : 'id,code,first_name,last_name,plan,membership_type,duration,issued_at,expires_at,status'
 export const complimentaryDigest = (value: string) => createHash('sha256').update(value).digest('hex')
 export const complimentaryCode = () => `csco_${randomBytes(32).toString('base64url')}`
 export const codeInput = z.object({ code: z.string().trim().regex(/^csco_[A-Za-z0-9_-]{43}$/), preview: z.boolean() }).strict()

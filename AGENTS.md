@@ -554,8 +554,10 @@ Issue #212's broader admission question, which remains open and unrelated to thi
 ## Complimentary membership release
 
 The LILLY administrator UI and server use NEXT_PUBLIC_LILLY_COMPLIMENTARY_ENABLED
-and LILLY_COMPLIMENTARY_ENABLED respectively. Keep both off until the reviewed
+and LILLY_COMPLIMENTARY_ENABLED respectively. LILLY_COMPLIMENTARY_SCHEMA_READY
+controls reads and is required for issuance and redemption. Keep all three off until the reviewed
 complimentary memberships and hardening migrations, prechecks, checks and
-recovery evidence are accepted. Patient redemption uses the verified patient
+recovery evidence are accepted. Keep schema readiness on once coverage exists,
+including when issuance and redemption are paused. Patient redemption uses the verified patient
 session, organization and assigned code. Preserve paid billing and all existing
 access controls. This release sends no complimentary patient notifications.
