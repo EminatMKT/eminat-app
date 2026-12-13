@@ -22,6 +22,10 @@
     {
       "path": "/api/sales-native/patient-email/process",
       "schedule": "15 12 * * *"
+    },
+    {
+      "path": "/api/sales-native/complimentary/expire",
+      "schedule": "25 12 * * *"
     }
   ]
 }
