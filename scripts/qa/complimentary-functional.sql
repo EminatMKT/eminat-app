@@ -134,12 +134,20 @@ BEGIN
    OR (SELECT status FROM public.sales_complimentary_benefits WHERE id=dup_benefit)<>'PENDING' THEN RAISE EXCEPTION 'DUPLICATE_EMAIL_PARTIALLY_LINKED'; END IF;
 
  -- (b) The matched contact is soft-deleted/archived: must reject, never link to an archived contact.
+ -- The contact must be archived *after* issuance: native_sales_complimentary_issue (hardening
+ -- migration 20261123010000, line 109) already refuses to issue a benefit for a contact that is
+ -- archived at issuance time (same COMPLIMENTARY_ACCOUNT_REVIEW_REQUIRED code), so issuing against
+ -- an already-archived contact would raise uncaught right here and never reach the redeem call this
+ -- fixture means to exercise. Archiving afterward isolates the redeem-time identity-linking guard
+ -- (native_sales_complimentary_redeem, 20261123000000_complimentary_memberships.sql line 248) that
+ -- independently re-checks archived_at when a benefit's contact is archived post-issuance.
  archived_contact:=gen_random_uuid();archived_pa:=gen_random_uuid();
  INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(archived_pa,'archived-identity@example.invalid',now());
- INSERT INTO public.sales_contacts(id,organization_id,owner_member_id,display_name,first_name,last_name,email,created_by,updated_by,archived_at)
- VALUES(archived_contact,org,admin,'QA Archived','QA','Archived','archived-identity@example.invalid',admin,admin,now());
+ INSERT INTO public.sales_contacts(id,organization_id,owner_member_id,display_name,first_name,last_name,email,created_by,updated_by)
+ VALUES(archived_contact,org,admin,'QA Archived','QA','Archived','archived-identity@example.invalid',admin,admin);
  result:=public.native_sales_complimentary_issue(org,admin,gen_random_uuid(),repeat('3',64),'ESSENTIAL',3,'Archived contact guard',archived_contact,NULL,'REDEMPTION_CODE',repeat('3',64),now()-interval '1 hour',now()+interval '30 days');
  archived_benefit:=(result->>'id')::uuid;
+ UPDATE public.sales_contacts SET archived_at=now() WHERE id=archived_contact;
  BEGIN PERFORM public.native_sales_complimentary_redeem(org,archived_pa,repeat('3',64),false);RAISE EXCEPTION 'ARCHIVED_CONTACT_LINKED';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'COMPLIMENTARY_ACCOUNT_REVIEW_REQUIRED' THEN RAISE; END IF; END;
  IF EXISTS(SELECT 1 FROM public.sales_patient_identities WHERE auth_id=archived_pa)
