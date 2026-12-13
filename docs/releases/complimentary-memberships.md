@@ -48,9 +48,20 @@ recovery from a defect is a forward-fix, not a down-migration.
 
 ## Release gates
 
-- [ ] Required CI green on #223's and #9's current heads (after #224/#225/#10 are merged in).
+- [x] Required CI green on #223's and #9's current heads, confirmed at
+      `af3f0686ccdcedae7d8dda7239157aae0917cd85` (backend) and
+      `35b7a645258ec15fcf8e0ddebf30265a421b70e0` (frontend), after #224/#225/#10 were merged in.
 - [ ] Technical human review recorded on #223 and #9 at their final heads (not carried over
       from the pre-consolidation heads — `dismiss_stale_reviews_on_push` applies on `main`).
+      - #223: GitHub-enforced via `require_code_owner_review` on the `main` ruleset. The
+        touched paths (`/src/`, `/supabase/`, `/.github/workflows/`) are owned by
+        **@WSmithDR** per `.github/CODEOWNERS` — their approval is what unblocks the merge
+        button; `required_approving_review_count` is separately set to 0, so no second
+        non-owner approval is required by GitHub.
+      - #9: `corazon-salud-portal` has no branch protection configured (GitHub plan
+        limitation, confirmed via a 403 on both the rulesets and classic-protection
+        endpoints) — GitHub will not block this merge on review at all. A genuine review
+        here is a governance choice, not a platform gate; record who reviewed it anyway.
 - [ ] **Fresh pre-migration Supabase recovery point** taken immediately before running these
       migrations against production — the existing Dec 8 native-restore evidence predates this
       schema and does not satisfy this gate on its own.

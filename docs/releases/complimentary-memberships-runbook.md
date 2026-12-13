@@ -52,9 +52,23 @@ No step in this runbook may be executed by an automated agent.
 ## 4. Frontend publication (Hostinger / corazon-salud-portal)
 
 1. Build the Portal image from the existing `Dockerfile` on `main` (post #9+#10 merge).
-2. Ship it via whichever path was decided in Preconditions — **name it explicitly in the
-   release record**: scoped `corazon-ops` controller (if its deploy verb has since landed
-   and been reviewed) or an administrator's own authorized manual procedure.
+2. Ship it via one of two paths — **record which one was used**:
+   - **Path A (preferred): review and merge #7, then use its new `corazon-ops` deploy
+     verb.** #7 already proposes build+push to GHCR plus a scoped, exact-match-whitelisted
+     deploy verb; #8 is a reviewed patch on top of it. Neither has a recorded review yet.
+     This is not "waiting for full CI/CD" — it is the one reviewed mechanism already
+     prepared for this; merging it is the fastest path that doesn't touch root/sudo scope
+     beyond what #7/#8 already define.
+   - **Path B (fallback, no code change): an administrator who already holds production
+     VPS access outside the scoped `corazon-ops`/`claude-code` accounts manually runs the
+     same sequence `corazon-ops`'s prospective verb would run** — `docker pull` the new
+     GHCR image tag, stop/remove the old container, start the new one pinned to the
+     existing port (3321), `nginx -t`, reload. This requires no new sudoers entry, no new
+     principal, and no infrastructure cost; it only uses access that administrator already
+     has. Do not provision new VPS access for this — that is a separate, already-tracked
+     `claude-code` read-only request and is unrelated to who performs this step.
+   Either way: a single pinned container/port, atomic nginx reload, previous container kept
+   running until the health check in step 3 passes.
 3. Health check before cutover; atomic nginx reload (`nginx -t` clean) before traffic shifts;
    keep the previous container available for immediate rollback.
 
