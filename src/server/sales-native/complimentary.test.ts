@@ -51,6 +51,42 @@ describe('complimentary patient boundary',()=>{
  it('requires a beneficiary for direct activation',()=>{
   expect(complimentaryInput.safeParse({action:'ISSUE',requestKey:crypto.randomUUID(),plan:'MAX',months:3,reason:'Support',contactId:null,campaign:null,method:'ADMIN_DIRECT',validFrom:'2026-01-01T00:00:00Z',redeemBefore:'2027-01-01T00:00:00Z'}).success).toBe(false)
  })
+ // NOTE ON CONCURRENCY: `supabaseAdmin` is mocked above, so nothing here talks to a real
+ // Postgres connection, and this test cannot exercise the `FOR UPDATE` row lock inside
+ // `native_sales_complimentary_redeem` the way two genuinely overlapping database
+ // transactions would. This is a best-effort simulation of the *contract* two concurrent
+ // callers should observe at the HTTP layer (exactly one ACTIVE success, the other a clean,
+ // non-leaking rejection) -- it proves `redeemComplimentary` reports whatever the RPC layer
+ // decided without adding its own race or double-activation, not that the database itself
+ // serializes correctly. The real, two-session concurrency exercise against a live local
+ // Supabase Postgres lives in scripts/qa/complimentary-concurrent-redemption.sh, wired into
+ // the `e2e-shard` CI job -- this sandbox has no Docker/local Supabase to run that script, so
+ // it is unverified until CI runs it.
+ it('simulates two concurrent redemptions of the same code resolving to one winner and one clean rejection',async()=>{
+  const code=complimentaryCode()
+  let redemptionsGranted=0
+  mocks.rpc.mockImplementation(async(fn:string)=>{
+   if(fn==='native_sales_complimentary_admit')return {data:true,error:null}
+   if(fn==='native_sales_complimentary_redeem'){
+    redemptionsGranted+=1
+    // The first caller to reach this point wins, mirroring what the real `FOR UPDATE` lock on
+    // the benefit row guarantees serially: only one request ever observes status='PENDING'.
+    if(redemptionsGranted===1)return {data:{membershipId:'m-1',status:'ACTIVE'},error:null}
+    return {data:null,error:{message:'COMPLIMENTARY_CODE_UNAVAILABLE'}}
+   }
+   throw new Error(`unexpected rpc ${fn}`)
+  })
+  const [first,second]=await Promise.all([
+   redeemComplimentary('patient-a','org',{code,preview:false}),
+   redeemComplimentary('patient-b','org',{code,preview:false}),
+  ])
+  const statuses=[first.status,second.status].sort()
+  expect(statuses).toEqual([200,409])
+  const rejected=first.status===409?first:second
+  expect(await rejected.json()).toEqual({code:'COMPLIMENTARY_UNAVAILABLE'})
+  const accepted=first.status===200?first:second
+  expect((await accepted.json()).data.status).toBe('ACTIVE')
+ })
 })
 
 // The canonical database dates also end coverage; this projection preserves the
