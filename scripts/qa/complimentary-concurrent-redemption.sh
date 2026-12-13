@@ -10,11 +10,11 @@
 # against, and has them call `native_sales_complimentary_redeem` for the same org/code/patient
 # at (as close to) the same instant as two separate shell-backgrounded processes allow.
 #
-# Honesty note (see AGENTS task report): this sandbox has no Docker/local Supabase, so this
-# script could not be executed or verified here. It is wired into the `e2e-shard` CI job
-# (which does run `supabase start`) immediately after the other complimentary QA scripts, so
-# it will be exercised for real the first time this branch's CI runs. Treat it as unverified
-# until that run is green.
+# Note: the losing redemption attempt raises a real Postgres exception
+# (COMPLIMENTARY_CODE_UNAVAILABLE, see native_sales_complimentary_redeem) rather than
+# returning a JSON payload, so one of the two backgrounded psql processes below always exits
+# non-zero. See the `wait`/`set +e` handling further down for why that must not be allowed to
+# trip this script's own `set -e` before the result is parsed.
 set -euo pipefail
 
 DB_URL="${1:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
@@ -78,7 +78,18 @@ redeem > "$OUT_A" &
 PID_A=$!
 redeem > "$OUT_B" &
 PID_B=$!
-wait "$PID_A"; wait "$PID_B"
+# Exactly one of these two redemption attempts is EXPECTED to lose the race: the function
+# raises a real Postgres exception (COMPLIMENTARY_CODE_UNAVAILABLE) for the loser rather than
+# returning a JSON payload, so its psql process exits non-zero. Under this script's own
+# `set -e`, `wait` returning that non-zero status would abort the script right here -- before
+# we ever get to read $OUT_A/$OUT_B and tell a clean rejection apart from a real failure.
+# Temporarily disable -e around both `wait`s so we always capture both outcomes first and
+# let the result-parsing below (which already distinguishes ACTIVE success from a clean
+# COMPLIMENTARY_CODE_UNAVAILABLE rejection) decide whether the run actually failed.
+set +e
+wait "$PID_A"; EXIT_A=$?
+wait "$PID_B"; EXIT_B=$?
+set -e
 
 RESULT_A=$(cat "$OUT_A"); RESULT_B=$(cat "$OUT_B")
 rm -f "$OUT_A" "$OUT_B"
@@ -94,8 +105,8 @@ done
 
 if [ "$SUCCESSES" -ne 1 ] || [ "$CLEAN_REJECTIONS" -ne 1 ]; then
   echo "CONCURRENT_REDEMPTION_INVARIANT_VIOLATED: expected exactly one ACTIVE success and one clean COMPLIMENTARY_CODE_UNAVAILABLE rejection" >&2
-  echo "attempt A: $RESULT_A" >&2
-  echo "attempt B: $RESULT_B" >&2
+  echo "attempt A (exit $EXIT_A): $RESULT_A" >&2
+  echo "attempt B (exit $EXIT_B): $RESULT_B" >&2
   exit 1
 fi
 
