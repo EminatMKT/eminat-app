@@ -5,6 +5,8 @@ SET LOCAL request.jwt.claim.role='service_role';
 DO $$
 DECLARE a uuid:=gen_random_uuid();u uuid:=gen_random_uuid();org uuid:=gen_random_uuid();admin uuid:=gen_random_uuid();seller uuid:=gen_random_uuid();su uuid:=gen_random_uuid();sa uuid:=gen_random_uuid();
 DECLARE c uuid;pa uuid;benefit uuid;member uuid;result jsonb;again jsonb;pl text;months integer;key uuid;h text;cnt integer:=0;forbidden boolean;
+DECLARE dup1 uuid;dup2 uuid;dup_pa uuid;dup_benefit uuid;archived_contact uuid;archived_pa uuid;archived_benefit uuid;
+DECLARE mismatch_contact uuid;mismatch_pa uuid;mismatch_benefit uuid;
 BEGIN
  INSERT INTO auth.users(id) VALUES(a),(sa);
  INSERT INTO public.usuarios(id,auth_id,email,nombre,apellido,rol,validado,activo) VALUES(u,a,'admin@example.invalid','QA','Admin','admin',true,true),(su,sa,'seller@example.invalid','QA','Seller','admin',true,true);
@@ -56,11 +58,15 @@ BEGIN
   cnt:=cnt+1;
  END LOOP; END LOOP;
  -- Existing member, direct activation and one-time account invitation binding.
+ -- Standard duration (3): native_sales_complimentary_issue (20261123010000_complimentary_hardening.sql)
+ -- now unconditionally rejects any p_months not in (3,6,12) -- including for ADMIN_DIRECT and
+ -- for SUPERADMIN -- so a custom months value here would fail with COMPLIMENTARY_POLICY_PENDING
+ -- before ever reaching the direct-activation/invitation-binding behavior this block tests.
  c:=gen_random_uuid();pa:=gen_random_uuid();
  INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(pa,c::text||'@example.invalid',now());
  INSERT INTO public.sales_contacts(id,organization_id,owner_member_id,display_name,first_name,last_name,email,created_by,updated_by)
  VALUES(c,org,admin,'QA Direct','QA','Direct',c::text||'@example.invalid',admin,admin);
- result:=public.native_sales_complimentary_issue(org,admin,gen_random_uuid(),repeat('c',64),'MAX',5,'Authorized custom',c,NULL,'ADMIN_DIRECT',repeat('d',64),now()-interval '1 hour',now()+interval '30 days');
+ result:=public.native_sales_complimentary_issue(org,admin,gen_random_uuid(),repeat('c',64),'MAX',3,'Authorized direct activation',c,NULL,'ADMIN_DIRECT',repeat('d',64),now()-interval '1 hour',now()+interval '30 days');
  benefit:=(result->>'id')::uuid;
  result:=public.native_sales_complimentary_redeem(org,pa,repeat('d',64),false);
  IF result->>'status'<>'ACTIVE' OR NOT EXISTS(SELECT 1 FROM public.sales_patient_identities WHERE auth_id=pa AND contact_id=c) THEN RAISE EXCEPTION 'INVITATION_NOT_LINKED'; END IF;
@@ -96,8 +102,11 @@ BEGIN
  BEGIN PERFORM public.native_sales_complimentary_redeem(org,pa,repeat('0',64),false);RAISE EXCEPTION 'FUTURE_CODE_ACCEPTED';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'COMPLIMENTARY_CODE_UNAVAILABLE' THEN RAISE; END IF; END;
  UPDATE public.sales_members SET role='ADMINISTRATOR' WHERE id=seller;
+ -- native_sales_complimentary_issue now rejects any non-standard months unconditionally
+ -- (COMPLIMENTARY_POLICY_PENDING, plain raise_exception), not only for a non-SUPERADMIN actor
+ -- (that was the pre-hardening COMPLIMENTARY_CUSTOM_FORBIDDEN/insufficient_privilege behavior).
  BEGIN PERFORM public.native_sales_complimentary_issue(org,seller,gen_random_uuid(),repeat('0',64),'PLUS',5,'Unapproved custom',c,NULL,'REDEMPTION_CODE',repeat('1',64),now(),now()+interval '1 day');RAISE EXCEPTION 'CUSTOM_ADMIN_ACCEPTED';
- EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'COMPLIMENTARY_POLICY_PENDING' THEN RAISE; END IF; END;
  -- Configured notifications select only eligible recipients at the chosen threshold.
  PERFORM public.native_sales_complimentary_configure(org,admin,'America/New_York',ARRAY[(SELECT (expires_at AT TIME ZONE timezone)::date-(now() AT TIME ZONE timezone)::date FROM public.sales_complimentary_benefits WHERE id=benefit)],true);
  IF jsonb_array_length(public.native_sales_complimentary_due(org))<>1 THEN RAISE EXCEPTION 'NOTIFICATION_THRESHOLD_INCORRECT'; END IF;
@@ -105,6 +114,50 @@ BEGIN
  IF jsonb_array_length(public.native_sales_complimentary_due(org))<>0 THEN RAISE EXCEPTION 'EMAIL_SUPPRESSION_IGNORED'; END IF;
  PERFORM public.native_sales_complimentary_action(org,admin,benefit,'REVOKE',NULL,'Benefit ended');
  IF (SELECT status FROM public.sales_memberships WHERE id=(SELECT membership_id FROM public.sales_complimentary_benefits WHERE id=benefit))<>'CANCELLED' THEN RAISE EXCEPTION 'REVOKED_ACCESS_RETAINED'; END IF;
- RAISE NOTICE 'PASS nine plan/term combinations; custom direct activation; invitation; preview; identity reuse; duplicate/revoked/invalid codes; RBAC; tenant isolation; rate limit; no billing; reports; calendar dates';
+
+ -- Identity-linking edge cases: the redeem RPC must reject cleanly (COMPLIMENTARY_ACCOUNT_REVIEW_REQUIRED),
+ -- never silently pick a contact and never 500/crash, whenever the email-based link to the
+ -- existing contact is ambiguous, points at an archived record, or does not resolve at all.
+
+ -- (a) Two contacts whose emails normalize to the same value (case/whitespace only) must
+ -- block the count(*)=1 guard rather than silently link to whichever one sorts first.
+ dup1:=gen_random_uuid();dup2:=gen_random_uuid();dup_pa:=gen_random_uuid();
+ INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(dup_pa,'dup-identity@example.invalid',now());
+ INSERT INTO public.sales_contacts(id,organization_id,owner_member_id,display_name,first_name,last_name,email,created_by,updated_by)
+ VALUES(dup1,org,admin,'QA Duplicate One','QA','DuplicateOne','Dup-Identity@Example.invalid',admin,admin),
+   (dup2,org,admin,'QA Duplicate Two','QA','DuplicateTwo',' dup-identity@example.invalid ',admin,admin);
+ result:=public.native_sales_complimentary_issue(org,admin,gen_random_uuid(),repeat('2',64),'ESSENTIAL',3,'Duplicate email guard',dup1,NULL,'REDEMPTION_CODE',repeat('2',64),now()-interval '1 hour',now()+interval '30 days');
+ dup_benefit:=(result->>'id')::uuid;
+ BEGIN PERFORM public.native_sales_complimentary_redeem(org,dup_pa,repeat('2',64),false);RAISE EXCEPTION 'DUPLICATE_NORMALIZED_EMAIL_ACCEPTED';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'COMPLIMENTARY_ACCOUNT_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM public.sales_patient_identities WHERE auth_id=dup_pa)
+   OR (SELECT status FROM public.sales_complimentary_benefits WHERE id=dup_benefit)<>'PENDING' THEN RAISE EXCEPTION 'DUPLICATE_EMAIL_PARTIALLY_LINKED'; END IF;
+
+ -- (b) The matched contact is soft-deleted/archived: must reject, never link to an archived contact.
+ archived_contact:=gen_random_uuid();archived_pa:=gen_random_uuid();
+ INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(archived_pa,'archived-identity@example.invalid',now());
+ INSERT INTO public.sales_contacts(id,organization_id,owner_member_id,display_name,first_name,last_name,email,created_by,updated_by,archived_at)
+ VALUES(archived_contact,org,admin,'QA Archived','QA','Archived','archived-identity@example.invalid',admin,admin,now());
+ result:=public.native_sales_complimentary_issue(org,admin,gen_random_uuid(),repeat('3',64),'ESSENTIAL',3,'Archived contact guard',archived_contact,NULL,'REDEMPTION_CODE',repeat('3',64),now()-interval '1 hour',now()+interval '30 days');
+ archived_benefit:=(result->>'id')::uuid;
+ BEGIN PERFORM public.native_sales_complimentary_redeem(org,archived_pa,repeat('3',64),false);RAISE EXCEPTION 'ARCHIVED_CONTACT_LINKED';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'COMPLIMENTARY_ACCOUNT_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM public.sales_patient_identities WHERE auth_id=archived_pa)
+   OR (SELECT status FROM public.sales_complimentary_benefits WHERE id=archived_benefit)<>'PENDING' THEN RAISE EXCEPTION 'ARCHIVED_CONTACT_PARTIALLY_LINKED'; END IF;
+
+ -- (c) Zero matching contacts (the beneficiary's stored email does not match the verified
+ -- patient email at all, e.g. a typo on file): must give a clean rejection, not a crash.
+ mismatch_contact:=gen_random_uuid();mismatch_pa:=gen_random_uuid();
+ INSERT INTO auth.users(id,email,email_confirmed_at) VALUES(mismatch_pa,'actually-this-one@example.invalid',now());
+ INSERT INTO public.sales_contacts(id,organization_id,owner_member_id,display_name,first_name,last_name,email,created_by,updated_by)
+ VALUES(mismatch_contact,org,admin,'QA Mismatch','QA','Mismatch','on-file-typo@example.invalid',admin,admin);
+ result:=public.native_sales_complimentary_issue(org,admin,gen_random_uuid(),repeat('4',64),'ESSENTIAL',3,'No matching contact guard',mismatch_contact,NULL,'REDEMPTION_CODE',repeat('4',64),now()-interval '1 hour',now()+interval '30 days');
+ mismatch_benefit:=(result->>'id')::uuid;
+ BEGIN PERFORM public.native_sales_complimentary_redeem(org,mismatch_pa,repeat('4',64),false);RAISE EXCEPTION 'UNMATCHED_EMAIL_ACCEPTED';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'COMPLIMENTARY_ACCOUNT_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM public.sales_patient_identities WHERE auth_id=mismatch_pa)
+   OR (SELECT status FROM public.sales_complimentary_benefits WHERE id=mismatch_benefit)<>'PENDING' THEN RAISE EXCEPTION 'UNMATCHED_EMAIL_PARTIALLY_LINKED'; END IF;
+
+ RAISE NOTICE 'PASS nine plan/term combinations; custom direct activation; invitation; preview; identity reuse; duplicate/revoked/invalid codes; RBAC; tenant isolation; rate limit; no billing; reports; calendar dates; identity-linking edge cases (duplicate normalized email, archived contact, unmatched email)';
 END $$;
 ROLLBACK;
