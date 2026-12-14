@@ -32,3 +32,13 @@ Proposed minimum-necessary restrictions for owner/legal approval: no diagnoses, 
 - [Metricool sensitive-data restrictions](https://metricool.com/legal-terms/)
 
 Meta BAA availability remains UNKNOWN: no authoritative executed or available in-scope BAA was established. This review does not generalize terms of one Meta product to another. Track decisions and agreement evidence in baa-tracking-register.md.
+
+## Complimentary membership release boundary
+
+This integration excludes the six proposed complimentary messages (invitation,
+activation, expiration, suspension, revocation and reactivation). No complimentary
+recipient, code, benefit detail or URL enters Resend or the mail outbox. Authorized
+staff see a one-time code for delivery via an approved private channel. Eligibility
+and status remain in the authenticated applications. Existing account verification
+and paid communications are unchanged and retain the restrictions above.
+Any later outbound feature requires a separate vendor and payload review.
