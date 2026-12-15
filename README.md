@@ -30,6 +30,10 @@ pnpm install
 # 3. Configurar variables de entorno
 cp .env.example .env.local
 # Edita .env.local con tus claves de Supabase
+# Para acceder a Native Sales (incluye membresías complementarias) en local,
+# revisa los comentarios de .env.example junto a LILLY_NATIVE_SALES_ENABLED,
+# LILLY_COMPLIMENTARY_SCHEMA_READY y LILLY_COMPLIMENTARY_ENABLED: distinguen
+# qué flags son obligatorios y cuáles son integraciones opcionales.
 
 # 4. Ejecutar en desarrollo
 pnpm dev
