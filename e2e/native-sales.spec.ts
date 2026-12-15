@@ -256,7 +256,11 @@ for (const language of ['en','es'] as const) test(`renewal selectors include lat
   if(language==='es')await page.setViewportSize({width:375,height:812})
   await page.goto('/sales-native?section=payments')
   const membershipSelector=page.getByRole('combobox',{name:text['salesNative.tabMemberships'],exact:true})
-  await expect(membershipSelector.locator('option')).toHaveCount(204)
+  // The only assertion in this file waiting on two resources each paginated across 3 sequential
+  // mocked round trips (allSalesPages, Promise.all) — the default 5s expect timeout occasionally
+  // loses that race under CI contention (observed on the (es) case, right after the resize above
+  // adds a reflow). The expected count stays exact; only the wait budget grows.
+  await expect(membershipSelector.locator('option')).toHaveCount(204,{timeout:20000})
   await membershipSelector.selectOption(memberIdAt(202))
   await expect(page.getByRole('heading',{name:text['salesNative.onlineRenewals'],exact:true})).toBeVisible()
   await expect(page.getByText(/QA-LOCAL-NOT-REAL/)).toBeVisible()

@@ -561,3 +561,16 @@ recovery evidence are accepted. Keep schema readiness on once coverage exists,
 including when issuance and redemption are paused. Patient redemption uses the verified patient
 session, organization and assigned code. Preserve paid billing and all existing
 access controls. This release sends no complimentary patient notifications.
+
+`20261213000000_complimentary_duration_constraint.sql` tightens
+`sales_complimentary_benefits.duration_months` from `BETWEEN 1 AND 120` to "a multiple of 3, or
+flagged `custom_policy_required`" — the actual invariant every shipped issuance/EXTEND call site
+already enforces, including legitimately accumulated non-3/6/12 totals (e.g. 9, 15) from an
+authorized EXTEND. Its precheck, rollback and check now exist
+(`supabase/{prechecks,rollback,checks}/`, matching the other two complimentary migrations) and
+were verified against an isolated local Postgres instance: the precheck distinguishes
+not-yet-applied, already-applied and partially-applied (`NOT VALID`, uncommitted `VALIDATE`)
+states; a partially-applied constraint recovers forward with `VALIDATE CONSTRAINT` alone, no
+rollback needed; the rollback only drops the `CHECK` and intentionally leaves
+`custom_policy_required` flags in place, since every flagged row was already required to carry
+that flag by the hardening migration this one does not touch.
