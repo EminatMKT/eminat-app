@@ -99,10 +99,15 @@ Sequence:
    Confirm the deploy is inert: the complimentary redemption endpoint returns its
    "not enabled" response, not a 500.
 2. **[ADMIN]** Run section 1 (fresh backup/restore-test) now, immediately before migrating.
-3. **[ADMIN]** Apply the three migrations, in order, against production:
-   `20261123000000_complimentary_memberships.sql`,
+3. **[ADMIN]** Run each migration's own precheck (`supabase/prechecks/<migration>.sql`,
+   read-only) immediately before applying it, then apply the three migrations, in order,
+   against production: `20261123000000_complimentary_memberships.sql`,
    `20261123010000_complimentary_hardening.sql`,
-   `20261213000000_complimentary_duration_constraint.sql`.
+   `20261213000000_complimentary_duration_constraint.sql`. The third migration's precheck
+   also reports (without blocking) how many existing rows have a non-multiple-of-3
+   `duration_months` not yet flagged `custom_policy_required` — expected to be the same
+   count the hardening migration's own backfill should already have flagged; a non-zero
+   count here is the drift this migration's own `UPDATE` closes, not a reason to stop.
    A failed step stops here — inspect before any retry; no automatic retry, no automatic
    restore. A restore decision is a separate, explicit authorized action.
 4. Verify the schema landed correctly and nothing else was disturbed. Run **only**:
@@ -112,6 +117,10 @@ Sequence:
      have a non-null `sales_payment_id`, a non-zero `amount`, a non-null
      `payment_confirmed_at`, or a null `complimentary_benefit_id`. This is genuinely useful
      in production, not a synthetic-fixture check.
+   - `supabase/checks/complimentary-duration-constraint.sql` — read-only; confirms the new
+     `CHECK` constraint validated, zero rows violate it, and legitimately accumulated
+     EXTEND totals (e.g. 9, 15 months) remain unflagged and usable rather than swept into
+     `custom_policy_required` by mistake.
 
    **Do not run `supabase/checks/annie-sales-empty.sql` or `native-sales-empty.sql` for
    this purpose.** Re-reading them: both assert that whole tables (`sales_organizations`,
@@ -233,7 +242,15 @@ remain excluded — no notification-provider call was added anywhere in this rel
 
 - **Database:** rollback is blocked by design once complimentary history exists
   (`RAISE EXCEPTION 'POPULATED_HISTORY_REQUIRES_FORWARD_REPAIR'`). A defect found after this
-  point is handled with a forward-fix PR through the normal reviewed process.
+  point is handled with a forward-fix PR through the normal reviewed process. The third
+  migration's own rollback (`supabase/rollback/20261213000000_complimentary_duration_constraint.sql`)
+  is the one exception: it only drops the new `CHECK` constraint, which cannot be unsafe to
+  any existing row, so it is not blocked — but it intentionally leaves every
+  `custom_policy_required` flag the migration set in place, since each one was already
+  required by the (unrelated, untouched) hardening migration. If the constraint is ever left
+  `NOT VALID` by an interrupted apply, finish it forward with
+  `ALTER TABLE public.sales_complimentary_benefits VALIDATE CONSTRAINT sales_complimentary_benefits_duration_policy;`
+  alone — no rollback needed for that case.
 - **Vercel:** restore the previous deployment, or simply flip the feature-flag env vars
   back to unset/false — the code is inert without them.
 - **Hostinger:** the retained previous container image (section 3, step 2.6) plus an nginx
