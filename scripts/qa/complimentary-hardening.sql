@@ -53,6 +53,13 @@ BEGIN
  UPDATE sales_members SET role='ADMINISTRATOR' WHERE id=admin;
  BEGIN PERFORM native_sales_complimentary_custom_request(org,admin,gen_random_uuid(),'MAX',5,current_date+150,'Unauthorized custom',c);RAISE EXCEPTION 'CUSTOM_ADMIN_REQUEST'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF EXISTS(SELECT 1 FROM sales_payments WHERE organization_id=org) OR EXISTS(SELECT 1 FROM sales_qbo_invoice_jobs WHERE organization_id=org) OR EXISTS(SELECT 1 FROM sales_patient_enrollment_intents WHERE organization_id=org) THEN RAISE EXCEPTION 'HARDENING_CREATED_BILLING'; END IF;
- RAISE NOTICE 'PASS direct activation; authorized and idempotent reactivation; unchanged expiry; expired/revoked/custom/role denials; custom request identity, explicit expiry, audit and no activation; no billing';
+ -- A membership cannot carry both complimentary funding and a legacy ANNIE identity at once.
+ -- sales_memberships_funding_consistency requires funding_type='COMPLIMENTARY' to imply
+ -- legacy_annie_id IS NULL; this is the db-level exclusivity, independent of the issuance
+ -- function above, so prove the raw column combination itself is rejected.
+ IF (SELECT funding_type FROM sales_memberships WHERE id=m)<>'COMPLIMENTARY' OR (SELECT legacy_annie_id FROM sales_memberships WHERE id=m) IS NOT NULL THEN RAISE EXCEPTION 'EXCLUSIVITY_FIXTURE_NOT_COMPLIMENTARY'; END IF;
+ BEGIN UPDATE sales_memberships SET legacy_annie_id=gen_random_uuid() WHERE id=m;RAISE EXCEPTION 'COMPLIMENTARY_GOT_ANNIE_IDENTITY'; EXCEPTION WHEN check_violation THEN IF SQLSTATE<>'23514' THEN RAISE; END IF; END;
+ IF (SELECT legacy_annie_id FROM sales_memberships WHERE id=m) IS NOT NULL THEN RAISE EXCEPTION 'ANNIE_IDENTITY_PERSISTED_DESPITE_REJECTION'; END IF;
+ RAISE NOTICE 'PASS direct activation; authorized and idempotent reactivation; unchanged expiry; expired/revoked/custom/role denials; custom request identity, explicit expiry, audit and no activation; no billing; complimentary/legacy-ANNIE funding exclusivity enforced at the database';
 END $$;
 ROLLBACK;
