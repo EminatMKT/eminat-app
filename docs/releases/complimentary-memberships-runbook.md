@@ -8,46 +8,118 @@ marked **[ADMIN]**; everything else is verification any authorized reviewer can 
 
 ## Required approvals (precede everything else)
 
-- **Backend PR #223** (head `af3f0686ccdcedae7d8dda7239157aae0917cd85`): GitHub enforces
-  `require_code_owner_review` on `main`. CODEOWNERS assigns `/src/`, `/supabase/`, and
-  `/.github/workflows/` — everything this release touches — to **@WSmithDR**. Their
+Integration order, backend: **PR #227 → its release branch → PR #223 → `main`**. Frontend:
+**PR #11 → its release branch → PR #9 → `main`**. Each step below needs its own review;
+none of them may be skipped or combined.
+
+- **Backend PR #227** (head `ef87cef8568604679fb4957b50bdcea0b1f49f2d`, into
+  `release/complimentary-scoped-13f39e6d`): adds the duration-policy migration's
+  precheck/rollback/check trio and fixes a flaky e2e timeout (both described under
+  "Validation evidence" below). CI green (`checks` + all 4 `e2e` shards). Needs a review
+  and approval before merging into the release branch — `release/*` branches carry no
+  branch protection of their own, so this is a governance requirement, not a platform gate.
+- **Backend PR #223** (head `af3f0686ccdcedae7d8dda7239157aae0917cd85`, into `main`): GitHub
+  enforces `require_code_owner_review` on `main`. CODEOWNERS assigns `/src/`, `/supabase/`,
+  and `/.github/workflows/` — everything this release touches — to **@WSmithDR**. Their
   approval is the one GitHub-blocking gate; `required_approving_review_count` is 0, so no
-  second non-owner approval is required.
-- **Frontend PR #9** (head `35b7a645258ec15fcf8e0ddebf30265a421b70e0`): `corazon-salud-portal`
-  has no branch protection configured (plan limitation, confirmed 403 on both the rulesets
-  and classic-protection endpoints) — GitHub enforces nothing here. Get and record a genuine
-  review anyway; this is a governance decision, not a platform gate.
+  second non-owner approval is required. **Currently blocked** (`mergeStateStatus:
+  BLOCKED`) on that missing review alone — CI is already green.
+- **Frontend PR #11** (head `406ad4e4ac2f3bc1306b4a9882b2f50ec38a71f7`, into
+  `release/complimentary-scoped-bf086efb`): fixes the ADMIN_DIRECT pre-claim duration
+  rejection described under "Duration contract" above. CI green. Needs a review before
+  merging into the release branch, for the same governance reason as #227.
+- **Frontend PR #9** (head `35b7a645258ec15fcf8e0ddebf30265a421b70e0`, into `main`):
+  `corazon-salud-portal` has no branch protection configured (plan limitation, confirmed
+  403 on both the rulesets and classic-protection endpoints) — GitHub enforces nothing
+  here. Get and record a genuine review anyway; this is a governance decision, not a
+  platform gate.
+- **Runbook PR #226** (this document, head `3303c93987def4318044eea0df5982f14d3fd90f`, into
+  `main`): currently **blocked** — its own CI picked up the same e2e flake #227 just fixed,
+  because its branch forked from `main` before that fix existed. Per the agreed sequence,
+  do not patch this branch directly with the fix (that would pull the whole unmerged
+  complimentary feature into a docs-only PR, ahead of review). Instead: after PR #223
+  merges to `main`, update this branch from `main`, let CI re-run, and merge once green.
 - An AI-generated assessment is evidence for the reviewer, never a substitute for their
   approval. Do not represent any of the audit/CI work behind this document as the required
   human review.
 
-## Duration contract — verified compatible, re-confirmed, no action needed
+## Duration contract — one real gap found for ADMIN_DIRECT, already fixed on PR #11
 
 Re-checked specifically for whether a backend-reported *extended* duration (9 or 15 months,
 from the admin-only EXTEND action) could reach the Portal's `[3,6,12]` validation in
-`complimentary-actions.ts` and be wrongly rejected for a patient who already has an
-extended membership:
+`complimentary-actions.ts` and be wrongly rejected. This splits by `activation_method`:
 
-- The Portal's redemption-code endpoint (`POST /api/patient/v1/complimentary` →
-  `redeemComplimentary()`, `eminat-app` `src/server/sales-native/complimentary.ts:60`)
-  always returns the benefit's **issuance-time** `duration_months` — the value set by
-  `native_sales_complimentary_issue`, which is schema-restricted to `[3,6,12]`. EXTEND
-  (`native_sales_complimentary_action`) only ever runs afterward, against an
-  *already-redeemed* benefit — it never flows through this endpoint, so the redemption
-  response can never be 9 or 15.
-- The `[3,6,12]` check in `complimentary-actions.ts` is reachable from exactly one place:
-  `ComplimentaryForm`, which `membresia/page.tsx` renders only inside the
-  `!result.ok && result.error.code === "not_found"` branch — i.e. only for a patient with
-  **no** membership yet. Once active, that branch (and the check) is never reached again.
-- Displaying an already-active, possibly-extended membership uses a completely different,
-  unrestricted path: `complimentaryCoverage()` (`complimentary.ts:68-77`) returns
-  `benefit_duration_months` straight from the database with no `[3,6,12]` check, and the
-  Portal renders it as plain text (`membresia/page.tsx`: `${membership.benefitDurationMonths}
-  meses`).
+- **REDEMPTION_CODE** — compatible, no action needed. The Portal's redemption-code
+  endpoint (`POST /api/patient/v1/complimentary` → `redeemComplimentary()`, `eminat-app`
+  `src/server/sales-native/complimentary.ts:60`) always returns the benefit's
+  **issuance-time** `duration_months` — the value set by `native_sales_complimentary_issue`,
+  schema-restricted to `[3,6,12]`. EXTEND (`native_sales_complimentary_action`) only ever
+  runs afterward, against an *already-redeemed* benefit — it never flows through this
+  endpoint, so the redemption response can never be 9 or 15.
+- **ADMIN_DIRECT — this was a real, reproduced bug, now fixed.** An admin can run EXTEND on
+  an ADMIN_DIRECT invitation *before* the patient ever claims it. `native_sales_complimentary_redeem`'s
+  ADMIN_DIRECT branch returns the benefit's **current** `duration_months` on preview —
+  reflecting any prior EXTEND — not the issuance-time value. Reproduced for real: issued a
+  3-month ADMIN_DIRECT benefit, extended it to 9 and then 15 via real
+  `native_sales_complimentary_action` calls, then called the real
+  `POST /api/patient/v1/complimentary` preview endpoint before claiming it and got back
+  `durationMonths: 9` / `15`. The old `![3,6,12].includes(data.durationMonths)` check in
+  `complimentary-actions.ts` would have rejected both as a shape error. **Fixed** on
+  `corazon-salud-portal` PR #11 (commit `406ad4e`): replaced the fixed-enum check with
+  `Number.isInteger(months) && months>=3 && months<=120 && months%3===0`, matching the
+  database's own EXTEND invariant (schema-restricted new-amount of `{3,6,12}`, cap 120,
+  so every legitimately reachable accumulated total is a multiple of 3 up to 120). Covered
+  by new regression tests (`complimentary-actions.test.ts`, `it.each([9,15,120])`) and
+  re-verified against the real captured response bodies above.
+- Displaying an already-active, possibly-extended membership was never affected: it uses a
+  completely different, unrestricted path — `complimentaryCoverage()`
+  (`complimentary.ts:68-77`) returns `benefit_duration_months` straight from the database
+  with no `[3,6,12]` check, rendered as plain text (`membresia/page.tsx`:
+  `${membership.benefitDurationMonths} meses`).
 
-Verdict: no release-blocking incompatibility, and not merely inferred from "the frontend
-never originates a duration" — traced through every place a duration value could reach this
-validation, including after an EXTEND. Nothing to change here.
+Verdict: traced through every place a duration value could reach this validation, including
+after an EXTEND, for both activation methods. The ADMIN_DIRECT gap is closed on PR #11;
+nothing further to change for this release.
+
+## Validation evidence (real isolated Postgres + real HTTP, not a synthetic pass/fail)
+
+Run against a fresh, isolated local Supabase instance (not production, no shared state),
+current as of backend `ef87cef` / frontend `406ad4e`:
+
+- **Migrations apply cleanly in order** on a brand-new database
+  (`supabase/checks/migraciones-base-fresca.sh`), including the duration-policy migration.
+- **Issuance, redemption, EXTEND, RBAC, tenant isolation, rate limiting, billing isolation**
+  — `scripts/qa/complimentary-functional.sql`: PASS across all 9 plan/term combinations,
+  custom direct activation, invitation/preview, identity reuse and edge cases (duplicate
+  normalized email, archived contact, unmatched email), duplicate/revoked/invalid codes,
+  no billing triggered.
+- **Reactivation, expiration/revocation denial, funding exclusivity** —
+  `scripts/qa/complimentary-hardening.sql`: PASS, including the COMPLIMENTARY/legacy-ANNIE
+  funding exclusivity enforced at the database level.
+- **Paid-membership compatibility** — `scripts/qa/complimentary-paid-compatibility.sql`:
+  PASS, no interference between COMPLIMENTARY and PAID funding paths.
+- **Concurrent redemption race** — `scripts/qa/complimentary-concurrent-redemption.sh`:
+  two simultaneous real connections redeem the same code; exactly one activates, the other
+  is cleanly rejected, exactly one membership exists.
+- **Financial/QuickBooks isolation** — `supabase/checks/complimentary-memberships.sql`:
+  zero COMPLIMENTARY membership rows with a payment id, non-zero amount, or payment
+  confirmation; zero QBO invoice jobs tied to complimentary activity.
+- **Duration-policy constraint** — `supabase/checks/complimentary-duration-constraint.sql`:
+  validated, zero violating rows, legitimate extended totals (e.g. 9, 15 months) correctly
+  left unflagged and usable.
+- **Expiration lifecycle** (from the prior verification round, unchanged since): a
+  short-real-TTL fixture confirmed the ACTIVE→EXPIRED transition is driven by
+  `native_sales_complimentary_due`, called by a real, correctly-wired Vercel cron
+  (`vercel.json`, `25 12 * * *`) through a `CRON_SECRET`-gated route; the app's own display
+  layer (`complimentaryCoverage()`) computes an "EXPIRED" label ahead of that sweep, which
+  is a display-only distinction, not a data-integrity gap.
+- **Cross-application matrix** (from the prior verification round; code since touched —
+  migration trio and e2e timeout only, no business logic — so not re-run): all 18 of 18
+  plan × duration × user-type combinations passed through the real redemption endpoint on
+  both apps, zero billing side effects.
+- **Typecheck**: clean (`tsc --noEmit`) on the final backend branch state.
+- **Backend e2e**: PR #227 at `ef87cef` — `checks` and all 4 e2e shards pass, including
+  shard 3/4 where the pre-fix flake occurred.
 
 ## 1. Pre-migration recovery verification — [ADMIN], blocking
 
