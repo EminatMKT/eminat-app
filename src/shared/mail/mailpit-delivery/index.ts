@@ -15,7 +15,7 @@ import {
   STATUS_SENT,
   STATUS_UNKNOWN,
 } from './constants'
-import type { MailpitOutcome } from './outcome/types'
+import type { MailpitOutcome } from './types'
 
 function isSendableReceiptId(candidate: unknown): candidate is string {
   const trimmed = typeof candidate === 'string' ? candidate.trim() : ''
