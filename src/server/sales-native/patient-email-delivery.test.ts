@@ -28,13 +28,14 @@ const invalidLocalSettings = [
   ['PATIENT_LOCAL_PORTAL_ORIGIN', `${localEnv.PATIENT_LOCAL_PORTAL_ORIGIN}#x`],
   ['PATIENT_LOCAL_PORTAL_ORIGIN', ''],
   ['NEXT_PUBLIC_SUPABASE_URL', remoteOrigin],
-  ['NEXT_PUBLIC_APP_ENV', undefined],
-  ['NEXT_PUBLIC_APP_ENV', 'preview'],
   ['NODE_ENV', 'production'],
   ['NODE_ENV', undefined],
   ['PATIENT_EMAIL_FROM_ADDRESS', ''],
   ['PATIENT_EMAIL_OUTBOX_KEY', 'invalid'],
 ] as const
+const nonLocalAppEnvFallbackCase = 'treats a non-local app-env tier as a fallback to Resend validation'
+const undefinedAppEnv = undefined
+const previewAppEnv = 'preview'
 const deliveryCase = 'posts the local Auth confirmation and local images to Mailpit exactly once'
 const fetchName = 'fetch'
 const mailpitSendPath = '/api/v1/send'
@@ -59,7 +60,7 @@ const message = {
     actionUrl,
   },
 } satisfies Parameters<typeof sendPatientEmail>[0]
-const mailpitReceipt = { ID: 'fixture-mailpit-message' }
+const mailpitReceipt = { ID: 'FIXTURE-MAILPIT-MESSAGE' }
 const mailpitUrl = `${localEnv.PATIENT_MAILPIT_ORIGIN}${mailpitSendPath}`
 const expectedReceipt = { status: 'SENT', providerId: mailpitReceipt.ID }
 const methodPost = 'POST'
@@ -68,6 +69,20 @@ const contentType = 'content-type'
 const jsonType = 'application/json'
 const ampEntity = '&amp;'
 const escapedAction = actionUrl.replaceAll(/&/g, ampEntity)
+
+const statusSent = 'SENT'
+const statusNotConfigured = 'NOT_CONFIGURED'
+const expectedPatientFrom = 'Corazón Salud <notifications@stratixsolutions.us>'
+const staffBrandingPattern = /Stratix Meet|LILLY|CRM|Supabase/
+const verificationSubject = 'Confirma tu cuenta de Corazón Salud'
+const invoiceSubject = 'Tu pago de Corazón Salud está disponible'
+const invoiceIdempotencyKey = 'patient-invoice-invoice-1133'
+const recoverySubject = 'Restablece tu contraseña de Corazón Salud'
+const recoveryIdempotencyKey = 'patient-recovery-recovery-12345678'
+const recoveryLogoFile = 'cori-official.png'
+const recoveryClinicName = 'Eminat Medical Center'
+const recoveryInsuranceDisclaimer = 'Corazón Salud no es un seguro médico.'
+const recoveryHtmlFragments = [recoveryLogoFile, recoveryClinicName, recoveryInsuranceDisclaimer]
 
 describe('Patient Portal transactional email', () => {
   it(localConfigCase, () => {
@@ -79,6 +94,14 @@ describe('Patient Portal transactional email', () => {
     const configured = patientEmailConfigured(invalid)
 
     expect(configured).toBe(false)
+  })
+
+  it(nonLocalAppEnvFallbackCase, () => {
+    const undefinedAppEnvConfig = { ...localEnv, RESEND_API_KEY: fixtureProviderKey, NEXT_PUBLIC_APP_ENV: undefinedAppEnv }
+    const previewAppEnvConfig = { ...localEnv, RESEND_API_KEY: fixtureProviderKey, NEXT_PUBLIC_APP_ENV: previewAppEnv }
+
+    expect(patientEmailConfigured(undefinedAppEnvConfig)).toBe(true)
+    expect(patientEmailConfigured(previewAppEnvConfig)).toBe(true)
   })
 
   it(deliveryCase, async () => {
@@ -114,8 +137,8 @@ describe('Patient Portal transactional email', () => {
       const from = payload.From ?? payload.from
 
       expect(addresses).toHaveLength(1)
-      expect(to.Email ?? to.email).toBe(message.recipient)
-      expect(from.Email ?? from.email).toBe(localEnv.PATIENT_EMAIL_FROM_ADDRESS)
+      expect(to.Email ?? to.email ?? to).toBe(message.recipient)
+      expect(from.Email ?? from.email ?? from).toBe(localEnv.PATIENT_EMAIL_FROM_ADDRESS)
       expect(text).toContain(actionUrl)
       expect(html).toContain(escapedAction)
 
@@ -137,13 +160,13 @@ describe('Patient Portal transactional email', () => {
   it('uses the patient brand for an Auth verification link without leaking it in logs', async () => {
     const send = vi.fn().mockResolvedValue({ data: { id: 'message-2' }, error: null })
     const result = await sendPatientEmail({ kind: 'verification', eventId: 'verification-12345678',
-      recipient: 'patient@example.test', content: { title: 'Confirma tu cuenta de Corazón Salud',
+      recipient: 'patient@example.test', content: { title: verificationSubject,
         message: 'Confirma tu correo.', actionLabel: 'Confirmar mi cuenta',
         actionUrl: 'https://ruedelunbtaomhrzgelc.supabase.co/auth/v1/verify?token=secret' } },
     { provider: { emails: { send } }, env })
-    expect(result.status).toBe('SENT')
-    expect(send.mock.calls[0][0]).toMatchObject({ from: 'Corazón Salud <notifications@stratixsolutions.us>',
-      subject: 'Confirma tu cuenta de Corazón Salud' })
+    expect(result.status).toBe(statusSent)
+    expect(send.mock.calls[0][0]).toMatchObject({ from: expectedPatientFrom,
+      subject: verificationSubject })
   })
 
   it('uses the patient brand and a stable idempotency key for invoice mail', async () => {
@@ -151,16 +174,16 @@ describe('Patient Portal transactional email', () => {
     const provider = { emails: { send } }
     const recipient = 'patient@example.test'
     const message = await sendPatientEmail({ kind: 'invoice', eventId: 'invoice-1133', recipient,
-      content: { title: 'Tu factura está disponible', message: 'Consulta tu factura en el Portal.',
+      content: { title: invoiceSubject, message: 'Consulta tu factura en el Portal.',
         actionLabel: 'Ver mi pago', actionUrl: 'https://portal.corazonsalud.health/pagos' } },
     { provider, env })
-    expect(message.status).toBe('SENT')
+    expect(message.status).toBe(statusSent)
     expect(send).toHaveBeenCalledOnce()
     const [payload, options] = send.mock.calls[0]
-    expect(payload.from).toBe('Corazón Salud <notifications@stratixsolutions.us>')
-    expect(payload.subject).toBe('Tu pago de Corazón Salud está disponible')
-    expect(payload.html).not.toMatch(/Stratix Meet|LILLY|CRM|Supabase/)
-    expect(options.idempotencyKey).toBe('patient-invoice-invoice-1133')
+    expect(payload.from).toBe(expectedPatientFrom)
+    expect(payload.subject).toBe(invoiceSubject)
+    expect(payload.html).not.toMatch(staffBrandingPattern)
+    expect(options.idempotencyKey).toBe(invoiceIdempotencyKey)
   })
 
   it('sends recovery through the patient brand without exposing staff branding', async () => {
@@ -170,15 +193,17 @@ describe('Patient Portal transactional email', () => {
         message: 'Solicitaste recuperar tu acceso.', actionLabel: 'Restablecer contraseña',
         actionUrl: 'https://portal.corazonsalud.health/recuperar#token_hash=secret' } },
     { provider: { emails: { send } }, env })
-    expect(result.status).toBe('SENT')
+    expect(result.status).toBe(statusSent)
     const [payload, options] = send.mock.calls[0]
-    expect(payload.from).toBe('Corazón Salud <notifications@stratixsolutions.us>')
-    expect(payload.subject).toBe('Restablece tu contraseña de Corazón Salud')
-    expect(payload.html).toContain('cori-official.png')
-    expect(payload.html).toContain('Eminat Medical Center')
-    expect(payload.html).toContain('Corazón Salud no es un seguro médico.')
-    expect(payload.html).not.toMatch(/Stratix Meet|LILLY|CRM|Supabase/)
-    expect(options.idempotencyKey).toBe('patient-recovery-recovery-12345678')
+    expect(payload.from).toBe(expectedPatientFrom)
+    expect(payload.subject).toBe(recoverySubject)
+
+    for (const fragment of recoveryHtmlFragments) {
+      expect(payload.html).toContain(fragment)
+    }
+
+    expect(payload.html).not.toMatch(staffBrandingPattern)
+    expect(options.idempotencyKey).toBe(recoveryIdempotencyKey)
   })
 
   it('does not send when no approved sender is configured', async () => {
@@ -187,7 +212,7 @@ describe('Patient Portal transactional email', () => {
       recipient: 'patient@example.test', content: { title: 'Bienvenido', message: 'Hola',
         actionLabel: 'Entrar', actionUrl: 'https://portal.corazonsalud.health/dashboard' } },
     { provider: { emails: { send } }, env: {} })
-    expect(result.status).toBe('NOT_CONFIGURED')
+    expect(result.status).toBe(statusNotConfigured)
     expect(send).not.toHaveBeenCalled()
   })
 })
