@@ -1,7 +1,4 @@
 const portal = 'https://portal.corazonsalud.health'
-const logo = `${portal}/corazon-salud.svg`
-const emc = `${portal}/emc_logo_white.svg`
-const cori = `${portal}/cori-official.png`
 
 export type PatientEmail = {
   title: string
@@ -17,7 +14,10 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
 
 const PRODUCTION_LINK_HOSTS = ['portal.corazonsalud.health', 'ruedelunbtaomhrzgelc.supabase.co']
 
-export function renderPatientEmail(input: PatientEmail, allowedOrigins: readonly string[] = []) {
+export function renderPatientEmail(input: PatientEmail, allowedOrigins: readonly string[] = [], assetOrigin: string = portal) {
+  const logo = `${assetOrigin}/corazon-salud.svg`
+  const emc = `${assetOrigin}/emc_logo_white.svg`
+  const cori = `${assetOrigin}/cori-official.png`
   const title = escapeHtml(input.title)
   const message = escapeHtml(input.message)
   const actionLabel = escapeHtml(input.actionLabel)
