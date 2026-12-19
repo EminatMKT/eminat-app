@@ -517,7 +517,22 @@ during the transition), same as the `repository/` rename above.
   code — until that catalog exists, the fixed name in
   `src/features/tasks/utils/report-html/disclaimer/constants.ts` is
   known, unfixed debt, tracked right here (not in a personal `.todo`).
-- **A real person's row id, not a role, is hardcoded as the default actor for automated and patient self-service writes.** `c67e9779-9e87-48b0-9f6c-bf6a0c8cebad` (Freddy's `sales_members` row) is hardcoded independently in four places: `src/server/sales-native/patient-qbo-auth.ts` (`FREDDY_MEMBER`), `src/server/sales-native/quickbooks/connection.ts` (`FREDDY_FALLBACK_MEMBER_ID`), `src/server/sales-native/quickbooks/reconcile-worker.ts` (`FALLBACK_MEMBER_ID`), and again as the `PATIENT_SALES_OWNER_MEMBER_ID` env var read by `src/app/api/patient/v1/[resource]/route.ts`'s `scope()`. The first of these is a tightly-guarded, self-expiring compatibility shim (it only matches one specific `sales_members` row while it stays `status='pending'`, `role='SUPERADMIN'`, carrying a dated `evidence_ref`) — reasonable as designed. The other three have no such guard: every patient self-service write (claim contact, add/remove household member, update profile) and every automated QuickBooks reconciliation action is permanently attributed to Freddy's member id, with nothing checking it is still a valid, active member. **Known, unfixed debt, tracked right here**: the fix is a dedicated, non-human "system"/"service" `sales_members` row these flows point to instead of a real person's id — not attempted yet.
+- **A real person's row id, not a role, is hardcoded as the default actor for automated and
+  patient self-service writes.** `c67e9779-9e87-48b0-9f6c-bf6a0c8cebad` (Freddy's
+  `sales_members` row) is hardcoded independently in four places:
+  `src/server/sales-native/patient-qbo-auth.ts` (`FREDDY_MEMBER`),
+  `src/server/sales-native/quickbooks/connection.ts` (`FREDDY_FALLBACK_MEMBER_ID`),
+  `src/server/sales-native/quickbooks/reconcile-worker.ts` (`FALLBACK_MEMBER_ID`), and again
+  as the `PATIENT_SALES_OWNER_MEMBER_ID` env var read by
+  `src/app/api/patient/v1/[resource]/route.ts`'s `scope()`. The first of these is a
+  tightly-guarded, self-expiring compatibility shim (it only matches one specific
+  `sales_members` row while it stays `status='pending'`, `role='SUPERADMIN'`, carrying a
+  dated `evidence_ref`) — reasonable as designed. The other three have no such guard: every
+  patient self-service write (claim contact, add/remove household member, update profile)
+  and every automated QuickBooks reconciliation action is permanently attributed to Freddy's
+  member id, with nothing checking it is still a valid, active member. **Known, unfixed
+  debt, tracked right here**: the fix is a dedicated, non-human "system"/"service"
+  `sales_members` row these flows point to instead of a real person's id — not attempted yet.
 - **No file in this repo instructs an AI agent to skip human review or authorization.** It
   happened once, across two open pull requests: review documents in `corazon-salud-portal`'s
   PR #1 (not this repo), with wording like "no Wagner dependency" and "No repeat authorization
