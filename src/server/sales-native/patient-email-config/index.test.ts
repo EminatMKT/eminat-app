@@ -53,6 +53,7 @@ const localEnv = {
 }
 
 const resendBaseEnv = {
+  NEXT_PUBLIC_APP_ENV: productionLiteral,
   PATIENT_EMAIL_FROM_ADDRESS: fromAddress,
   PATIENT_EMAIL_OUTBOX_KEY: outboxKey,
 }
@@ -107,12 +108,8 @@ const localInvalidSettings = [
   ['PATIENT_EMAIL_OUTBOX_KEY', wrongLengthKey],
 ] as const
 
-const nonLocalFallthroughCase = 'falls through to Resend when %s = %s makes the app env non-local'
-const nonLocalAppEnvValues: Array<[string, string | undefined]> = [
-  ['NEXT_PUBLIC_APP_ENV', undefined],
-  ['NEXT_PUBLIC_APP_ENV', appEnvPreview],
-  ['NEXT_PUBLIC_APP_ENV', productionLiteral],
-]
+const invalidTierCase = 'rejects unrecognized app tier %j even when both transports have credentials'
+const invalidTiers = [appEnvPreview, emptyStringValue, 'development', 'Production', 'production ']
 
 const resendApiKeyCase = 'resolves RESEND_API_KEY = %s to apiKey %s in the Resend selection'
 const resendApiKeyVariants: Array<[string, ReturnType<typeof patientEmailConfig>]> = [
@@ -165,10 +162,26 @@ describe('patientEmailConfig', () => {
     expectInvalidWithProviderKey(localEnv, setting, value)
   })
 
-  it.each(nonLocalAppEnvValues)(nonLocalFallthroughCase, (setting, value) => {
-    const env = { ...localEnv, [setting]: value }
+  it('defaults a missing tier to Mailpit even with a Resend key', () => {
+    const env = { ...localEnv, NEXT_PUBLIC_APP_ENV: undefined, RESEND_API_KEY: fixtureProviderKey }
 
-    expectConfigResult(env, expectedResendDefault)
+    expectConfigResult(env, expectedMailpitSelection)
+  })
+
+  it('does not default a missing tier to Resend when Mailpit is incomplete', () => {
+    const env = { ...resendBaseEnv, NEXT_PUBLIC_APP_ENV: undefined, RESEND_API_KEY: fixtureProviderKey }
+
+    expectConfigRejected(env)
+  })
+
+  it.each(invalidTiers)(invalidTierCase, tier => {
+    expectInvalidWithProviderKey(localEnv, appEnvVarName, tier)
+  })
+
+  it('selects Resend for explicit production even with the local origins present', () => {
+    const env = { ...localEnv, NEXT_PUBLIC_APP_ENV: productionLiteral, RESEND_API_KEY: fixtureProviderKey }
+
+    expectConfigResult(env, expectedResendWithProviderKey)
   })
 
   it.each(resendApiKeyVariants)(resendApiKeyCase, (apiKeyValue, expected) => {

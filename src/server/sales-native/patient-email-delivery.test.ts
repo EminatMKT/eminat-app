@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { patientEmailConfigured, sendPatientEmail } from './patient-email-delivery'
 
-const env = { PATIENT_EMAIL_FROM_ADDRESS: 'notifications@stratixsolutions.us' }
+const { sdkSend, sdkModule } = vi.hoisted(() => ({ sdkSend: vi.fn(), sdkModule: 'resend' }))
+vi.mock(sdkModule, () => ({ Resend: class { emails = { send: sdkSend } } }))
 
 const loopbackOrigin = 'http://127.0.0.1'
 const fixtureKeyBytes = 32
@@ -15,6 +16,11 @@ const localEnv = {
   NEXT_PUBLIC_SUPABASE_URL: `${loopbackOrigin}:64321`,
   PATIENT_LOCAL_PORTAL_ORIGIN: `${loopbackOrigin}:3190`,
   PATIENT_MAILPIT_ORIGIN: `${loopbackOrigin}:64324`,
+}
+const env = {
+  NEXT_PUBLIC_APP_ENV: 'production',
+  PATIENT_EMAIL_FROM_ADDRESS: 'notifications@stratixsolutions.us',
+  PATIENT_EMAIL_OUTBOX_KEY: localEnv.PATIENT_EMAIL_OUTBOX_KEY,
 }
 const localConfigCase = 'accepts a fully local Mailpit configuration without a Resend key'
 const remoteOrigin = 'https://service.example.invalid:54321'
@@ -33,10 +39,26 @@ const invalidLocalSettings = [
   ['PATIENT_EMAIL_FROM_ADDRESS', ''],
   ['PATIENT_EMAIL_OUTBOX_KEY', 'invalid'],
 ] as const
-const nonLocalAppEnvFallbackCase = 'treats a non-local app-env tier as a fallback to Resend validation'
-const undefinedAppEnv = undefined
+const readinessCase = 'accepts default-local settings but rejects preview with the same credentials'
 const previewAppEnv = 'preview'
-const deliveryCase = 'posts the local Auth confirmation and local images to Mailpit exactly once'
+const blockedCases = [
+  { label: 'missing Mailpit origin with a key', tier: 'local', origin: undefined,
+    key: fixtureProviderKey, inject: false },
+  { label: 'remote Mailpit origin with only a provider', tier: 'local', origin: remoteOrigin,
+    key: undefined, inject: true },
+  { label: 'missing tier and Mailpit origin', tier: undefined, origin: undefined,
+    key: fixtureProviderKey, inject: true },
+  { label: 'preview with otherwise valid settings', tier: previewAppEnv,
+    origin: localEnv.PATIENT_MAILPIT_ORIGIN, key: fixtureProviderKey, inject: true },
+]
+const blockedDeliveryCase = 'calls neither transport for $label'
+const deliveryCase = 'posts the local Auth confirmation and images to Mailpit once: $label'
+const mailpitCases = [
+  { label: 'explicit local without credentials for Resend', tier: 'local', key: undefined },
+  { label: 'explicit local with a Resend key', tier: 'local', key: fixtureProviderKey },
+  { label: 'default local with a Resend key', tier: undefined, key: fixtureProviderKey },
+]
+const productionSendCase = 'uses the configured Resend account for explicit production'
 const fetchName = 'fetch'
 const mailpitSendPath = '/api/v1/send'
 const verifyPath = '/auth/v1/verify'
@@ -60,6 +82,9 @@ const message = {
     actionUrl,
   },
 } satisfies Parameters<typeof sendPatientEmail>[0]
+const dashboardUrl = 'https://portal.corazonsalud.health/dashboard'
+// A link valid for either transport lets this test detect a send, not a template rejection.
+const portalMessage = { ...message, content: { ...message.content, actionUrl: dashboardUrl } }
 const mailpitReceipt = { ID: 'FIXTURE-MAILPIT-MESSAGE' }
 const mailpitUrl = `${localEnv.PATIENT_MAILPIT_ORIGIN}${mailpitSendPath}`
 const expectedReceipt = { status: 'SENT', providerId: mailpitReceipt.ID }
@@ -96,20 +121,69 @@ describe('Patient Portal transactional email', () => {
     expect(configured).toBe(false)
   })
 
-  it(nonLocalAppEnvFallbackCase, () => {
-    const undefinedAppEnvConfig = { ...localEnv, RESEND_API_KEY: fixtureProviderKey, NEXT_PUBLIC_APP_ENV: undefinedAppEnv }
-    const previewAppEnvConfig = { ...localEnv, RESEND_API_KEY: fixtureProviderKey, NEXT_PUBLIC_APP_ENV: previewAppEnv }
+  it(readinessCase, () => {
+    const settings = { ...localEnv, RESEND_API_KEY: fixtureProviderKey }
+    const defaultLocal = { ...settings, NEXT_PUBLIC_APP_ENV: undefined }
+    const preview = { ...settings, NEXT_PUBLIC_APP_ENV: previewAppEnv }
 
-    expect(patientEmailConfigured(undefinedAppEnvConfig)).toBe(true)
-    expect(patientEmailConfigured(previewAppEnvConfig)).toBe(true)
+    expect(patientEmailConfigured(defaultLocal)).toBe(true)
+    expect(patientEmailConfigured(preview)).toBe(false)
   })
 
-  it(deliveryCase, async () => {
+  it.each(blockedCases)(blockedDeliveryCase, async ({ tier, origin, inject, key }) => {
+    const settings = {
+      ...localEnv, NEXT_PUBLIC_APP_ENV: tier, PATIENT_MAILPIT_ORIGIN: origin, RESEND_API_KEY: key,
+    }
+    const accepted = { data: { id: message.eventId }, error: null }
+    const send = vi.fn().mockResolvedValue(accepted)
+    const provider = inject ? { emails: { send } } : undefined
+    const options = { env: settings, provider }
+    const fetchStub = vi.fn<typeof fetch>()
+
+    sdkSend.mockReset().mockResolvedValue(accepted)
+    vi.stubGlobal(fetchName, fetchStub)
+
+    try {
+      const result = await sendPatientEmail(portalMessage, options)
+      const observed = { result, provider: send.mock.calls.length, sdk: sdkSend.mock.calls.length,
+        http: fetchStub.mock.calls.length }
+      const expected = { result: { status: statusNotConfigured }, provider: 0, sdk: 0, http: 0 }
+
+      expect(observed).toStrictEqual(expected)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it(productionSendCase, async () => {
+    const accepted = { data: { id: message.eventId }, error: null }
+    const settings = { ...env, RESEND_API_KEY: fixtureProviderKey }
+    const options = { env: settings }
+    const fetchStub = vi.fn<typeof fetch>()
+    const expected = { status: statusSent, providerId: message.eventId }
+
+    sdkSend.mockReset().mockResolvedValue(accepted)
+    vi.stubGlobal(fetchName, fetchStub)
+
+    try {
+      const result = await sendPatientEmail(portalMessage, options)
+
+      expect(result).toStrictEqual(expected)
+      expect(sdkSend).toHaveBeenCalledOnce()
+      expect(fetchStub).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(mailpitCases)(deliveryCase, async ({ tier, key }) => {
     const fetchStub = vi.fn<typeof fetch>()
     const receipt = Response.json(mailpitReceipt)
     const send = vi.fn()
-    const options = { env: localEnv, provider: { emails: { send } } }
+    const settings = { ...localEnv, NEXT_PUBLIC_APP_ENV: tier, RESEND_API_KEY: key }
+    const options = { env: settings, provider: { emails: { send } } }
 
+    sdkSend.mockClear()
     fetchStub.mockResolvedValue(receipt)
     vi.stubGlobal(fetchName, fetchStub)
 
@@ -117,6 +191,7 @@ describe('Patient Portal transactional email', () => {
       const result = await sendPatientEmail(message, options)
 
       expect(result).toStrictEqual(expectedReceipt)
+      expect(sdkSend).not.toHaveBeenCalled()
       expect(send).not.toHaveBeenCalled()
       expect(fetchStub).toHaveBeenCalledTimes(1)
 
@@ -210,8 +285,8 @@ describe('Patient Portal transactional email', () => {
     const send = vi.fn()
     const result = await sendPatientEmail({ kind: 'welcome', eventId: 'patient-12345678',
       recipient: 'patient@example.test', content: { title: 'Bienvenido', message: 'Hola',
-        actionLabel: 'Entrar', actionUrl: 'https://portal.corazonsalud.health/dashboard' } },
-    { provider: { emails: { send } }, env: {} })
+        actionLabel: 'Entrar', actionUrl: dashboardUrl } },
+    { provider: { emails: { send } }, env: { ...env, PATIENT_EMAIL_FROM_ADDRESS: undefined } })
     expect(result.status).toBe(statusNotConfigured)
     expect(send).not.toHaveBeenCalled()
   })

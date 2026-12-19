@@ -12,8 +12,4 @@ export const BASE64_ENCODING = 'base64'
 
 export const OUTBOX_KEY_BYTE_LENGTH = 32
 
-export const MAILPIT_KIND = 'mailpit'
-
-export const RESEND_KIND = 'resend'
-
 export const EMPTY_STRING = ''

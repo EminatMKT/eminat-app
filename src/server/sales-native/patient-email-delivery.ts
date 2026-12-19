@@ -34,19 +34,23 @@ export function patientEmailConfigured(env: Record<string, string | undefined> =
 export async function sendPatientEmail(args: PatientEmailRequest,
   options: { provider?: Provider; env?: Record<string, string | undefined> } = {}) {
   const env = options.env ?? process.env
-  const address = env.PATIENT_EMAIL_FROM_ADDRESS?.trim() ?? ''
   const config = patientEmailConfig(env)
-  const usesMailpit = config?.kind === MAILPIT_KIND
-  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) ||
-      !usesMailpit && !env.RESEND_API_KEY && !options.provider ||
-      !/^[a-zA-Z0-9-]{8,128}$/.test(args.eventId) ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipient))
-    return { status: 'NOT_CONFIGURED' as const }
-  const localOrigins = config ? [config.authOrigin, config.portalOrigin] : []
-  const allowedOrigins = usesMailpit ? localOrigins : []
-  const assetOrigin = usesMailpit && config ? config.portalOrigin : undefined
+  const unavailable = { status: 'NOT_CONFIGURED' as const }
+
+  if (!config) return unavailable
+
+  const address = config.address
+  const usesMailpit = config.kind === MAILPIT_KIND
+  const lacksProvider = !usesMailpit && !config.apiKey && !options.provider
+  const validEvent = /^[a-zA-Z0-9-]{8,128}$/.test(args.eventId)
+  const validRecipient = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipient)
+
+  if (lacksProvider || !validEvent || !validRecipient) return unavailable
+
+  const allowedOrigins = usesMailpit ? [config.authOrigin, config.portalOrigin] : []
+  const assetOrigin = usesMailpit ? config.portalOrigin : undefined
   const { html, text } = renderPatientEmail(args.content, allowedOrigins, assetOrigin)
-  if (usesMailpit && config) {
+  if (usesMailpit) {
     const mailpitMessage = {
       from: address, to: args.recipient, subject: subjects[args.kind], html, text,
       mailpitOrigin: config.mailpitOrigin,
@@ -55,7 +59,7 @@ export async function sendPatientEmail(args: PatientEmailRequest,
 
     return mailpitResult
   }
-  const provider = options.provider ?? new Resend(env.RESEND_API_KEY!)
+  const provider = options.provider ?? new Resend(config.apiKey)
   try {
     const result = await provider.emails.send({
       from: `Corazón Salud <${address}>`, to: args.recipient,

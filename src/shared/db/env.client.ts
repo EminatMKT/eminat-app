@@ -5,6 +5,8 @@ import { z } from 'zod'
 // base de prod. El ref no es secreto: ya viaja en NEXT_PUBLIC_SUPABASE_URL.
 const PROD_DB_REF = 'ruedelunbtaomhrzgelc'
 const LOCAL_TIER = 'local'
+const PRODUCTION_TIER = 'production'
+const appTierSchema = z.enum([LOCAL_TIER, PRODUCTION_TIER]).default(LOCAL_TIER)
 
 const ENV_ERRORS = {
   prodDbOutsideProduction: (tier: string) =>
@@ -28,12 +30,13 @@ const clientSchema = z.object({
   //    consumidor era Vercel Preview. Las ramas salen de main y se prueban en local.
   //    NEXT_PUBLIC_ porque esta validación corre en el cliente (isProdDb/badge):
   //    sin el prefijo, Next no lo inyecta al bundle y en el browser sería undefined.
-  NEXT_PUBLIC_APP_ENV: z.enum(['local', 'production']).default('local'),
+  NEXT_PUBLIC_APP_ENV: appTierSchema,
 
 }).superRefine((env, ctx) => {
   // Salvaguarda: solo production puede apuntar a la base de PRODUCCIÓN. Si el tier
   // local la tiene, es un error de configuración — corregir antes de seguir.
-  if (env.NEXT_PUBLIC_APP_ENV !== 'production' && env.NEXT_PUBLIC_SUPABASE_URL.includes(PROD_DB_REF)) {
+  const prodDbOutsideProduction = env.NEXT_PUBLIC_APP_ENV !== PRODUCTION_TIER && env.NEXT_PUBLIC_SUPABASE_URL.includes(PROD_DB_REF)
+  if (prodDbOutsideProduction) {
     ctx.addIssue({
       code: 'custom',
       path: ['NEXT_PUBLIC_SUPABASE_URL'],
@@ -57,11 +60,12 @@ export const clientEnv = clientSchema.parse({
 // `isProdDb` = la app está conectada a la base de producción. Solo el tier
 // production usa la base de prod (lo garantiza el superRefine), así que local
 // muestra el badge "DEV".
-export const isProdDb = clientEnv.NEXT_PUBLIC_APP_ENV === 'production'
+export const isProdDb = clientEnv.NEXT_PUBLIC_APP_ENV === PRODUCTION_TIER
 export const isDevDb = !isProdDb
 
-// Única fuente de verdad para decidir si un env (el real o uno inyectado para tests)
-// es el tier local. El llamador nunca extrae NEXT_PUBLIC_APP_ENV a mano: le pasa el
-// env completo y esta función decide sola qué campo mirar.
-export const isLocalAppEnv = (env: Record<string, string | undefined> = process.env) =>
-  env.NEXT_PUBLIC_APP_ENV === LOCAL_TIER
+// null means invalid, not production. Missing tiers use the same default as the app.
+export function isLocalAppEnv(env: Record<string, string | undefined> = clientEnv) {
+  const tier = appTierSchema.safeParse(env.NEXT_PUBLIC_APP_ENV)
+  const isLocal = tier.success ? tier.data === LOCAL_TIER : null
+  return isLocal
+}

@@ -89,6 +89,9 @@ const resolveResendSelection = (env) =>
 
 function patientEmailConfig(env: Record<string, string | undefined> = process.env) {
   const isLocal = isLocalAppEnv(env)
+
+  if (isLocal === null) return nullValue
+
   const selection = isLocal ? resolveMailpitSelection(env) : resolveResendSelection(env)
 
   return selection
