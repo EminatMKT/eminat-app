@@ -4,6 +4,7 @@ import { z } from 'zod'
 // seguridad para evitar que el entorno de desarrollo apunte por error a la
 // base de prod. El ref no es secreto: ya viaja en NEXT_PUBLIC_SUPABASE_URL.
 const PROD_DB_REF = 'ruedelunbtaomhrzgelc'
+const LOCAL_TIER = 'local'
 
 const ENV_ERRORS = {
   prodDbOutsideProduction: (tier: string) =>
@@ -58,3 +59,9 @@ export const clientEnv = clientSchema.parse({
 // muestra el badge "DEV".
 export const isProdDb = clientEnv.NEXT_PUBLIC_APP_ENV === 'production'
 export const isDevDb = !isProdDb
+
+// Única fuente de verdad para decidir si un env (el real o uno inyectado para tests)
+// es el tier local. El llamador nunca extrae NEXT_PUBLIC_APP_ENV a mano: le pasa el
+// env completo y esta función decide sola qué campo mirar.
+export const isLocalAppEnv = (env: Record<string, string | undefined> = process.env) =>
+  env.NEXT_PUBLIC_APP_ENV === LOCAL_TIER
