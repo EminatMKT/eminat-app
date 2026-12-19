@@ -492,6 +492,13 @@ during the transition), same as the `repository/` rename above.
   `getModulesForRole(map, role)`), and gate the data with RLS (`has_module(slug)`).
 - **Supabase on the client:** always the singleton from `src/shared/db/supabase.ts`, never a
   new client; `supabaseAdmin` only in API routes.
+- **Tier classification ("is this `local` or not") lives in `src/shared/db/env.client.ts`,
+  nowhere else.** `isProdDb`/`isDevDb` read the real, already-parsed `process.env`; `isLocalAppEnv`
+  is the same decision made pure and parameterized, for code that must classify an injected or
+  test env instead of the real one (e.g. `patient-email-config`, which needs synthetic fixtures
+  to test Mailpit/Resend selection without touching the real process env). A feature never
+  re-derives "is this local" by comparing `NEXT_PUBLIC_APP_ENV` to a literal itself — it imports
+  `isLocalAppEnv` (or `isDevDb`/`isProdDb` for the real, ambient process) from `env.client.ts`.
 - **i18n:** every visible text goes through `useT()` with keys in `es.json` / `en.json`, with no
   markers to skip the check.
 - **TypeScript with no `any`.**
