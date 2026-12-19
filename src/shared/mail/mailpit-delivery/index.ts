@@ -15,10 +15,10 @@ import {
   STATUS_SENT,
   STATUS_UNKNOWN,
 } from './constants'
+import type { MailpitOutcome } from './outcome/types'
 
-function isSendableReceiptId(candidate) {
-  const text = typeof candidate === 'string' ? candidate : ''
-  const trimmed = text.trim()
+function isSendableReceiptId(candidate: unknown): candidate is string {
+  const trimmed = typeof candidate === 'string' ? candidate.trim() : ''
   const sendable = trimmed !== '' && trimmed === trimmed.toUpperCase()
 
   return sendable
@@ -94,9 +94,9 @@ function isTimeoutMarker(raceResult) {
   return isController
 }
 
-function buildReceiptOutcome(candidate) {
+function buildReceiptOutcome(candidate: unknown) {
   const sendable = isSendableReceiptId(candidate)
-  let outcome: { status: string; providerId?: string } = { status: STATUS_UNKNOWN }
+  let outcome: MailpitOutcome = { status: STATUS_UNKNOWN }
 
   if (sendable) {
     outcome = { status: STATUS_SENT, providerId: candidate }
@@ -116,7 +116,7 @@ async function interpretSuccessfulResponse(response) {
 async function resolveHttpOutcome(response) {
   const failed = !response.ok
   const outcome = failed
-    ? { status: STATUS_FAILED }
+    ? buildFailureOutcome()
     : await interpretSuccessfulResponse(response)
 
   return outcome
@@ -124,7 +124,7 @@ async function resolveHttpOutcome(response) {
 
 async function interpretFetchOutcome(raceResult) {
   const isTimeout = isTimeoutMarker(raceResult)
-  let outcome: { status: string; providerId?: string } = { status: STATUS_UNKNOWN }
+  let outcome: MailpitOutcome = { status: STATUS_UNKNOWN }
 
   if (!isTimeout) {
     outcome = await resolveHttpOutcome(raceResult)
@@ -133,7 +133,7 @@ async function interpretFetchOutcome(raceResult) {
   return outcome
 }
 
-const buildFailureOutcome = () => ({ status: STATUS_FAILED })
+const buildFailureOutcome = (): MailpitOutcome => ({ status: STATUS_FAILED })
 
 async function runMailpitSend(args) {
   const outcome = await interpretFetchOutcome(await fetchMailpitResponse(args))
@@ -141,7 +141,7 @@ async function runMailpitSend(args) {
   return outcome
 }
 
-export default async function sendMailpitEmail(args) {
+export default async function sendMailpitEmail(args): Promise<MailpitOutcome> {
   const outcome = await runMailpitSend(args).catch(buildFailureOutcome)
 
   return outcome
