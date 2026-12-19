@@ -330,8 +330,8 @@ src/
     context/           ← AppContext: authenticated user, activities, catalogs
     db/                ← env.client/env.server, the supabase.ts singleton, supabaseAdmin.ts,
                          requireAdmin.ts / requireAccess.ts (API route guards)
-    mail/              ← generic, provider-agnostic email transport (e.g. mailpit-delivery/);
-                         a feature's own Mailpit/Resend selection logic stays in that feature
+    mail/              ← select-email-transport/ chooses the provider by tier;
+                         mailpit-delivery/ handles local delivery
     constants/         ← brands, months/quarters, Kanban columns, colors
     components/        ← shared UI (shell, ui, dashboard, filters, Avatar, ...)
     hooks/             ← cross-cutting hooks (useUserPreference, usePersistedState, useClock)
@@ -347,6 +347,12 @@ src/
 supabase/
   config.toml  migrations/  seed/  prechecks/  rollback/  checks/
 ```
+
+**Known debt — Resend delivery is not shared.** Patient email and corporate welcome use the same
+transport selector, but `src/server/sales-native/patient-email-delivery.ts` and
+`src/server/mail/welcome/index.ts` each call the Resend SDK directly. A shared Resend adapter is
+future work. It should handle only the SDK call: patient email owns its idempotency key and never
+falls back to another provider; corporate welcome owns its recipients and sends only in production.
 
 **Where a feature's backend logic lives, by role, not by feature:**
 
