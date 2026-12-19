@@ -1,5 +1,4 @@
 import {
-  APP_ENV_LOCAL,
   NODE_ENV_DEVELOPMENT,
   NODE_ENV_TEST,
   LOOPBACK_HOSTNAME,
@@ -9,7 +8,9 @@ import {
   OUTBOX_KEY_BYTE_LENGTH,
   MAILPIT_KIND,
   RESEND_KIND,
+  EMPTY_STRING,
 } from './constants'
+import { isLocalAppEnv } from '@/shared/db/env.client'
 
 const nullValue = null
 
@@ -23,7 +24,8 @@ function parseUrlOrNull(text) {
   }
 }
 
-const originMatches = (url, value) => url.origin === value && url.hostname === LOOPBACK_HOSTNAME
+const originMatches = (url, value) =>
+  url.origin === value && url.hostname === LOOPBACK_HOSTNAME && url.port !== EMPTY_STRING
 
 function isBareLoopbackOrigin(value) {
   const text = String(value)
@@ -86,7 +88,7 @@ const resolveResendSelection = (env) =>
   hasValidEmailCredentials(env) ? buildResendSelection(env) : nullValue
 
 function patientEmailConfig(env: Record<string, string | undefined> = process.env) {
-  const isLocal = env.NEXT_PUBLIC_APP_ENV === APP_ENV_LOCAL
+  const isLocal = isLocalAppEnv(env)
   const selection = isLocal ? resolveMailpitSelection(env) : resolveResendSelection(env)
 
   return selection
