@@ -1,11 +1,9 @@
 export const MAILPIT_SEND_PATH = '/api/v1/send'
 export const HTTP_METHOD_POST = 'POST'
-export const REDIRECT_POLICY = 'error'
+export const REDIRECT_POLICY: 'error' = 'error'
 export const HEADER_CONTENT_TYPE = 'content-type'
 export const CONTENT_TYPE_JSON = 'application/json'
 export const REQUEST_TIMEOUT_MS = 12_000
-export const ABORT_EVENT_NAME = 'abort'
-export const TIMEOUT_MARKER = 'MAILPIT_REQUEST_TIMEOUT'
 export const FIELD_FROM = 'From'
 export const FIELD_TO = 'To'
 export const FIELD_SUBJECT = 'Subject'
