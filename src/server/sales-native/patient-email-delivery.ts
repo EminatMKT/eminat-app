@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { Resend } from 'resend'
 import { renderPatientEmail, type PatientEmail } from './patient-email-template'
 import patientEmailConfig from './patient-email-config'
-import { MAILPIT_KIND } from './patient-email-config/constants'
+import { MAILPIT_KIND } from '@/shared/mail/select-email-transport/constants'
 import sendMailpitEmail from '@/shared/mail/mailpit-delivery'
 
 type Kind = 'verification' | 'welcome' | 'invoice' | 'activation' | 'recovery'

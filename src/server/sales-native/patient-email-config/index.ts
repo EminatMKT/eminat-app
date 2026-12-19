@@ -1,3 +1,5 @@
+import selectEmailTransport from '@/shared/mail/select-email-transport'
+import { MAILPIT_KIND, RESEND_KIND } from '@/shared/mail/select-email-transport/constants'
 import {
   NODE_ENV_DEVELOPMENT,
   NODE_ENV_TEST,
@@ -6,98 +8,66 @@ import {
   OUTBOX_KEY_PATTERN,
   BASE64_ENCODING,
   OUTBOX_KEY_BYTE_LENGTH,
-  MAILPIT_KIND,
-  RESEND_KIND,
   EMPTY_STRING,
 } from './constants'
-import { isLocalAppEnv } from '@/shared/db/env.client'
+
+type EmailEnv = Record<string, string | undefined>
 
 const nullValue = null
+const undefinedApiKey = undefined
 
-function parseUrlOrNull(text) {
+function isBareLoopbackOrigin(value: string | undefined) {
   try {
-    const parsed = new URL(text)
+    const { origin, hostname, port } = new URL(value)
+    const matches = origin === value && hostname === LOOPBACK_HOSTNAME && port !== EMPTY_STRING
 
-    return parsed
+    return matches
   } catch {
     return nullValue
   }
 }
 
-const originMatches = (url, value) =>
-  url.origin === value && url.hostname === LOOPBACK_HOSTNAME && url.port !== EMPTY_STRING
+const hasValidKey = (key: string | undefined) => typeof key === 'string'
+  && OUTBOX_KEY_PATTERN.test(key) && Buffer.from(key, BASE64_ENCODING).length === OUTBOX_KEY_BYTE_LENGTH
 
-function isBareLoopbackOrigin(value) {
-  const text = String(value)
-  const parsed = parseUrlOrNull(text)
-  const matches = parsed !== null && originMatches(parsed, text)
-
-  return matches
-}
-
-const isValidEmailAddress = (address) =>
-  typeof address === 'string' && EMAIL_PATTERN.test(address)
-
-const isValidOutboxKeyFormat = (key) =>
-  typeof key === 'string' && OUTBOX_KEY_PATTERN.test(key)
-
-const isValidOutboxKeyLength = (key) =>
-  Buffer.from(key, BASE64_ENCODING).length === OUTBOX_KEY_BYTE_LENGTH
-
-const isValidOutboxKey = (key) => isValidOutboxKeyFormat(key) && isValidOutboxKeyLength(key)
+const hasValidCredentials = ({
+  PATIENT_EMAIL_FROM_ADDRESS: address, PATIENT_EMAIL_OUTBOX_KEY: key,
+}: EmailEnv) => typeof address === 'string' && EMAIL_PATTERN.test(address) && hasValidKey(key)
 
 const isLocalNodeEnv = (nodeEnv) => nodeEnv === NODE_ENV_DEVELOPMENT || nodeEnv === NODE_ENV_TEST
 
-const mailpitOriginList = (env) =>
-  [env.NEXT_PUBLIC_SUPABASE_URL, env.PATIENT_LOCAL_PORTAL_ORIGIN, env.PATIENT_MAILPIT_ORIGIN]
+function resolveMailpitSelection(env: EmailEnv) {
+  const { NEXT_PUBLIC_SUPABASE_URL: authOrigin, PATIENT_LOCAL_PORTAL_ORIGIN: portalOrigin,
+    PATIENT_MAILPIT_ORIGIN: mailpitOrigin, PATIENT_EMAIL_FROM_ADDRESS: address, NODE_ENV } = env
+  const origins = [authOrigin, portalOrigin, mailpitOrigin]
+  const valid = isLocalNodeEnv(NODE_ENV) && origins.every(isBareLoopbackOrigin)
+  const selection = { kind: MAILPIT_KIND, address, authOrigin, portalOrigin, mailpitOrigin }
+  const result = valid ? selection : nullValue
 
-const hasValidMailpitOrigins = (env) => mailpitOriginList(env).every(isBareLoopbackOrigin)
+  return result
+}
 
-const hasValidEmailCredentials = (env) =>
-  isValidEmailAddress(env.PATIENT_EMAIL_FROM_ADDRESS)
-    && isValidOutboxKey(env.PATIENT_EMAIL_OUTBOX_KEY)
-
-const isValidMailpitEnv = (env) =>
-  isLocalNodeEnv(env.NODE_ENV)
-    && hasValidMailpitOrigins(env)
-    && hasValidEmailCredentials(env)
-
-const buildMailpitSelection = (env) => ({
-  kind: MAILPIT_KIND,
-  address: env.PATIENT_EMAIL_FROM_ADDRESS,
-  authOrigin: env.NEXT_PUBLIC_SUPABASE_URL,
-  portalOrigin: env.PATIENT_LOCAL_PORTAL_ORIGIN,
-  mailpitOrigin: env.PATIENT_MAILPIT_ORIGIN,
+const resolveResendSelection = ({ PATIENT_EMAIL_FROM_ADDRESS: address, RESEND_API_KEY }: EmailEnv) => ({
+  kind: RESEND_KIND, address, apiKey: RESEND_API_KEY || undefinedApiKey, outboxReady: true,
 })
 
-const resolveMailpitSelection = (env) =>
-  isValidMailpitEnv(env) ? buildMailpitSelection(env) : nullValue
+const resolveSelection = {
+  [MAILPIT_KIND]: resolveMailpitSelection,
+  [RESEND_KIND]: resolveResendSelection,
+}
 
-const undefinedApiKey = undefined
+function patientEmailConfig(env: EmailEnv = process.env) {
+  const candidate = selectEmailTransport(env)
+  const unavailable = candidate === null || !hasValidCredentials(env)
 
-const resendApiKey = (env) => (env.RESEND_API_KEY ? env.RESEND_API_KEY : undefinedApiKey)
+  if (unavailable) return nullValue
 
-const buildResendSelection = (env) => ({
-  kind: RESEND_KIND,
-  address: env.PATIENT_EMAIL_FROM_ADDRESS,
-  apiKey: resendApiKey(env),
-  outboxReady: true,
-})
-
-const resolveResendSelection = (env) =>
-  hasValidEmailCredentials(env) ? buildResendSelection(env) : nullValue
-
-function patientEmailConfig(env: Record<string, string | undefined> = process.env) {
-  const isLocal = isLocalAppEnv(env)
-
-  if (isLocal === null) return nullValue
-
-  const selection = isLocal ? resolveMailpitSelection(env) : resolveResendSelection(env)
+  const selection = resolveSelection[candidate](env)
 
   return selection
 }
 
 export default patientEmailConfig
 
-// Decides whether patient-facing email goes to local Mailpit, Resend, or nowhere, based on
-// NEXT_PUBLIC_APP_ENV/NODE_ENV and the Mailpit/Resend env vars.
+// Validates patient email settings for the selected transport; an invalid tier or incomplete
+// configuration has no fallback provider.
