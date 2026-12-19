@@ -42,7 +42,10 @@ export async function sendPatientEmail(args: PatientEmailRequest,
       !/^[a-zA-Z0-9-]{8,128}$/.test(args.eventId) ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipient))
     return { status: 'NOT_CONFIGURED' as const }
-  const { html, text } = renderPatientEmail(args.content)
+  const localOrigins = config ? [config.authOrigin, config.portalOrigin] : []
+  const allowedOrigins = usesMailpit ? localOrigins : []
+  const assetOrigin = usesMailpit && config ? config.portalOrigin : undefined
+  const { html, text } = renderPatientEmail(args.content, allowedOrigins, assetOrigin)
   if (usesMailpit && config) {
     const mailpitMessage = {
       from: address, to: args.recipient, subject: subjects[args.kind], html, text,
