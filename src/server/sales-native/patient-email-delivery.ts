@@ -2,6 +2,9 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import { Resend } from 'resend'
 import { renderPatientEmail, type PatientEmail } from './patient-email-template'
+import patientEmailConfig from './patient-email-config'
+import { MAILPIT_KIND } from './patient-email-config/constants'
+import sendMailpitEmail from '@/shared/mail/mailpit-delivery'
 
 type Kind = 'verification' | 'welcome' | 'invoice' | 'activation' | 'recovery'
 export type PatientEmailRequest = {
@@ -22,22 +25,33 @@ const subjects: Record<Kind, string> = {
 }
 
 export function patientEmailConfigured(env: Record<string, string | undefined> = process.env) {
-  const address = env.PATIENT_EMAIL_FROM_ADDRESS?.trim() ?? ''
-  const outboxKey = env.PATIENT_EMAIL_OUTBOX_KEY ?? ''
-  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) && Boolean(env.RESEND_API_KEY) &&
-    /^[A-Za-z0-9+/]{43}=$/.test(outboxKey) && Buffer.from(outboxKey, 'base64').length === 32
+  const config = patientEmailConfig(env)
+  const configured = Boolean(config)
+
+  return configured
 }
 
 export async function sendPatientEmail(args: PatientEmailRequest,
   options: { provider?: Provider; env?: Record<string, string | undefined> } = {}) {
   const env = options.env ?? process.env
   const address = env.PATIENT_EMAIL_FROM_ADDRESS?.trim() ?? ''
+  const config = patientEmailConfig(env)
+  const usesMailpit = config?.kind === MAILPIT_KIND
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) ||
-      !env.RESEND_API_KEY && !options.provider ||
+      !usesMailpit && !env.RESEND_API_KEY && !options.provider ||
       !/^[a-zA-Z0-9-]{8,128}$/.test(args.eventId) ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipient))
     return { status: 'NOT_CONFIGURED' as const }
   const { html, text } = renderPatientEmail(args.content)
+  if (usesMailpit && config) {
+    const mailpitMessage = {
+      from: address, to: args.recipient, subject: subjects[args.kind], html, text,
+      mailpitOrigin: config.mailpitOrigin,
+    }
+    const mailpitResult = await sendMailpitEmail(mailpitMessage)
+
+    return mailpitResult
+  }
   const provider = options.provider ?? new Resend(env.RESEND_API_KEY!)
   try {
     const result = await provider.emails.send({
