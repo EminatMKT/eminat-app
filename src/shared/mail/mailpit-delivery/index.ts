@@ -9,6 +9,7 @@ import {
   HEADER_CONTENT_TYPE,
   HTTP_METHOD_POST,
   MAILPIT_SEND_PATH,
+  MAX_RECEIPT_ID_LENGTH,
   REDIRECT_POLICY,
   REQUEST_TIMEOUT_MS,
   STATUS_FAILED,
@@ -18,8 +19,12 @@ import {
 import type { MailpitOutcome } from './types'
 
 function isSendableReceiptId(candidate: unknown): candidate is string {
-  const trimmed = typeof candidate === 'string' ? candidate.trim() : ''
-  const sendable = trimmed !== '' && trimmed === trimmed.toUpperCase()
+  const rawId = typeof candidate === 'string' ? candidate : ''
+  const trimmed = rawId.trim()
+  // PostgreSQL length(text) counts code points in the original, untrimmed ID.
+  const characters = Array.from(rawId)
+  const fitsOutbox = characters.length <= MAX_RECEIPT_ID_LENGTH
+  const sendable = fitsOutbox && trimmed !== '' && trimmed === trimmed.toUpperCase()
 
   return sendable
 }
@@ -53,8 +58,13 @@ function buildMailpitRequest(args, signal) {
   return request
 }
 
-function startAbortTimer(controller, resolve) {
-  const onTimeout = () => resolve(controller)
+function startAbortTimer(controller: AbortController, resolve: (value: MailpitOutcome) => void) {
+  const onTimeout = () => {
+    const unknown: MailpitOutcome = { status: STATUS_UNKNOWN }
+
+    resolve(unknown)
+    controller.abort()
+  }
   const timer = setTimeout(onTimeout, REQUEST_TIMEOUT_MS)
 
   return timer
@@ -62,36 +72,13 @@ function startAbortTimer(controller, resolve) {
 
 function buildTimeoutGuard() {
   const controller = new AbortController()
-  let timer
-  const promise = new Promise((resolve) => {
+  let timer: ReturnType<typeof setTimeout>
+  const promise = new Promise<MailpitOutcome>((resolve) => {
     timer = startAbortTimer(controller, resolve)
   })
   const guard = { signal: controller.signal, promise, timer }
 
   return guard
-}
-
-function abortAndSignalTimeout(controller) {
-  controller.abort()
-
-  return controller
-}
-
-async function fetchMailpitResponse(args) {
-  const guard = buildTimeoutGuard()
-  const request = buildMailpitRequest(args, guard.signal)
-  const fetchPromise = fetch(request.url, request.init)
-  const timeoutPromise = guard.promise.then(abortAndSignalTimeout)
-  const racePromise = Promise.race([fetchPromise, timeoutPromise])
-  const outcome = await racePromise.finally(() => clearTimeout(guard.timer))
-
-  return outcome
-}
-
-function isTimeoutMarker(raceResult) {
-  const isController = raceResult instanceof AbortController
-
-  return isController
 }
 
 function buildReceiptOutcome(candidate: unknown) {
@@ -122,13 +109,10 @@ async function resolveHttpOutcome(response) {
   return outcome
 }
 
-async function interpretFetchOutcome(raceResult) {
-  const isTimeout = isTimeoutMarker(raceResult)
-  let outcome: MailpitOutcome = { status: STATUS_UNKNOWN }
-
-  if (!isTimeout) {
-    outcome = await resolveHttpOutcome(raceResult)
-  }
+async function fetchMailpitOutcome(args, signal: AbortSignal) {
+  const request = buildMailpitRequest(args, signal)
+  const response = await fetch(request.url, request.init)
+  const outcome = await resolveHttpOutcome(response)
 
   return outcome
 }
@@ -136,7 +120,10 @@ async function interpretFetchOutcome(raceResult) {
 const buildFailureOutcome = (): MailpitOutcome => ({ status: STATUS_FAILED })
 
 async function runMailpitSend(args) {
-  const outcome = await interpretFetchOutcome(await fetchMailpitResponse(args))
+  const guard = buildTimeoutGuard()
+  const delivery = fetchMailpitOutcome(args, guard.signal)
+  const race = Promise.race([delivery, guard.promise])
+  const outcome = await race.finally(() => clearTimeout(guard.timer))
 
   return outcome
 }

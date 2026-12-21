@@ -4,6 +4,8 @@ export const NODE_ENV_TEST = 'test'
 
 export const LOOPBACK_HOSTNAME = '127.0.0.1'
 
+export const LOCAL_ORIGIN_PROTOCOLS = ['http:', 'https:']
+
 export const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
 
 export const OUTBOX_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/

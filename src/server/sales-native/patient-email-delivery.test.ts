@@ -51,6 +51,15 @@ const blockedCases = [
   { label: 'preview with otherwise valid settings', tier: previewAppEnv,
     origin: localEnv.PATIENT_MAILPIT_ORIGIN, key: fixtureProviderKey, inject: true },
 ]
+const originFields = ['NEXT_PUBLIC_SUPABASE_URL', 'PATIENT_LOCAL_PORTAL_ORIGIN', 'PATIENT_MAILPIT_ORIGIN']
+const unsupportedOrigin = 'ftp://127.0.0.1:3190'
+const blockedSettings = [
+  ...blockedCases.map(({ label, inject, ...values }) => ({ label, inject,
+    settings: { ...localEnv, NEXT_PUBLIC_APP_ENV: values.tier,
+      PATIENT_MAILPIT_ORIGIN: values.origin, RESEND_API_KEY: values.key } })),
+  ...originFields.map(field => ({ label: `non-HTTP(S) ${field}`, inject: true,
+    settings: { ...localEnv, RESEND_API_KEY: fixtureProviderKey, [field]: unsupportedOrigin } })),
+]
 const blockedDeliveryCase = 'calls neither transport for $label'
 const deliveryCase = 'posts the local Auth confirmation and images to Mailpit once: $label'
 const mailpitCases = [
@@ -58,8 +67,19 @@ const mailpitCases = [
   { label: 'explicit local with a Resend key', tier: 'local', key: fixtureProviderKey },
   { label: 'default local with a Resend key', tier: undefined, key: fixtureProviderKey },
 ]
+const padding = ' \t'
+const paddedSender = (address: string) => `${padding}${address}${padding}`
+const localSenderCases = [
+  ...mailpitCases.map(item => ({ ...item, address: localEnv.PATIENT_EMAIL_FROM_ADDRESS })),
+  { ...mailpitCases[1], label: 'padded local sender',
+    address: paddedSender(localEnv.PATIENT_EMAIL_FROM_ADDRESS) },
+]
+const productionSenders = [
+  env.PATIENT_EMAIL_FROM_ADDRESS,
+  paddedSender(env.PATIENT_EMAIL_FROM_ADDRESS),
+]
 const productionReadinessCase = 'requires a Resend key for patient email readiness in explicit production'
-const productionSendCase = 'uses the configured Resend account for explicit production'
+const productionSendCase = 'uses the configured Resend account for explicit production with sender %j'
 const fetchName = 'fetch'
 const mailpitSendPath = '/api/v1/send'
 const verifyPath = '/auth/v1/verify'
@@ -131,10 +151,7 @@ describe('Patient Portal transactional email', () => {
     expect(patientEmailConfigured(preview)).toBe(false)
   })
 
-  it.each(blockedCases)(blockedDeliveryCase, async ({ tier, origin, inject, key }) => {
-    const settings = {
-      ...localEnv, NEXT_PUBLIC_APP_ENV: tier, PATIENT_MAILPIT_ORIGIN: origin, RESEND_API_KEY: key,
-    }
+  it.each(blockedSettings)(blockedDeliveryCase, async ({ settings, inject }) => {
     const accepted = { data: { id: message.eventId }, error: null }
     const send = vi.fn().mockResolvedValue(accepted)
     const provider = inject ? { emails: { send } } : undefined
@@ -163,9 +180,10 @@ describe('Patient Portal transactional email', () => {
     expect(patientEmailConfigured(env)).toBe(false)
   })
 
-  it(productionSendCase, async () => {
+  it.each(productionSenders)(productionSendCase, async address => {
     const accepted = { data: { id: message.eventId }, error: null }
-    const settings = { ...env, RESEND_API_KEY: fixtureProviderKey }
+    const settings = { ...env, RESEND_API_KEY: fixtureProviderKey,
+      PATIENT_EMAIL_FROM_ADDRESS: address }
     const options = { env: settings }
     const fetchStub = vi.fn<typeof fetch>()
     const expected = { status: statusSent, providerId: message.eventId }
@@ -178,17 +196,20 @@ describe('Patient Portal transactional email', () => {
 
       expect(result).toStrictEqual(expected)
       expect(sdkSend).toHaveBeenCalledOnce()
+      expect(sdkSend.mock.calls[0][0].from).toBe(expectedPatientFrom)
+      expect(patientEmailConfigured(settings)).toBe(true)
       expect(fetchStub).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it.each(mailpitCases)(deliveryCase, async ({ tier, key }) => {
+  it.each(localSenderCases)(deliveryCase, async ({ tier, key, address }) => {
     const fetchStub = vi.fn<typeof fetch>()
     const receipt = Response.json(mailpitReceipt)
     const send = vi.fn()
-    const settings = { ...localEnv, NEXT_PUBLIC_APP_ENV: tier, RESEND_API_KEY: key }
+    const settings = { ...localEnv, NEXT_PUBLIC_APP_ENV: tier, RESEND_API_KEY: key,
+      PATIENT_EMAIL_FROM_ADDRESS: address }
     const options = { env: settings, provider: { emails: { send } } }
 
     sdkSend.mockClear()
@@ -199,6 +220,7 @@ describe('Patient Portal transactional email', () => {
       const result = await sendPatientEmail(message, options)
 
       expect(result).toStrictEqual(expectedReceipt)
+      expect(patientEmailConfigured(settings)).toBe(true)
       expect(sdkSend).not.toHaveBeenCalled()
       expect(send).not.toHaveBeenCalled()
       expect(fetchStub).toHaveBeenCalledTimes(1)

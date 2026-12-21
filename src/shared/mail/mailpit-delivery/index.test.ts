@@ -7,8 +7,6 @@ import {
 } from 'vitest'
 import sendPatientMailpitEmail from '.'
 
-type FetchImpl = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
-
 const loopbackOrigin = 'http://127.0.0.1'
 const mailpitOrigin = `${loopbackOrigin}:64324`
 const mailpitSendPath = '/api/v1/send'
@@ -25,6 +23,7 @@ const fixtureTo = 'patient@example.test'
 const fixtureSubject = 'Your appointment confirmation'
 const fixtureHtml = '<p>See you soon.</p>'
 const fixtureText = 'See you soon.'
+const privateMessageFields = [fixtureTo, fixtureFrom, fixtureSubject, fixtureHtml, fixtureText]
 
 const sendFixtureArgs = {
   mailpitOrigin,
@@ -41,11 +40,11 @@ const expectedSentResult = { status: 'SENT', providerId: successMessageId }
 const unknownResult = { status: 'UNKNOWN' }
 const failedResult = { status: 'FAILED' }
 
-const successFetchImpl: FetchImpl = async () => Response.json(successReceipt)
+const successFetchImpl = async () => Response.json(successReceipt)
 
 const consoleMethods: Array<'log' | 'warn' | 'error' | 'info'> = ['log', 'warn', 'error', 'info']
 
-function stubFetchResponse(fetchImpl: FetchImpl) {
+function stubFetchResponse(fetchImpl: () => Promise<Response>) {
   const fetchStub = vi.fn<typeof fetch>()
 
   fetchStub.mockImplementation(fetchImpl)
@@ -54,7 +53,10 @@ function stubFetchResponse(fetchImpl: FetchImpl) {
   return fetchStub
 }
 
-async function expectSendOutcome(fetchImpl: FetchImpl, expected: Record<string, unknown>) {
+async function expectSendOutcome(
+  fetchImpl: () => Promise<Response>,
+  expected: Record<string, unknown>,
+) {
   const fetchStub = stubFetchResponse(fetchImpl)
   const result = await sendPatientMailpitEmail(sendFixtureArgs)
 
@@ -88,11 +90,14 @@ async function captureLoggedText(run: () => Promise<void>) {
   const spies = consoleMethods.map(spyOnConsole)
   const cleanup = () => spies.forEach((spy) => spy.mockRestore())
 
-  await run().finally(cleanup)
+  try {
+    await run()
+    const loggedText = joinLoggedEntries(spies)
 
-  const loggedText = joinLoggedEntries(spies)
-
-  return loggedText
+    return loggedText
+  } finally {
+    cleanup()
+  }
 }
 
 const malformedIdCase = 'returns UNKNOWN for a non-uppercase or blank receipt ID (%s)'
@@ -102,6 +107,26 @@ const malformedIdVariants: Array<[string, string | undefined]> = [
   ['empty string id', ''],
   ['missing id field', undefined],
 ]
+
+const deadlineMs = 12_000
+const headerDelayMs = 8_000
+const lastMillisecond = 1
+const maxReceiptLength = 240
+const longestId = 'A'.repeat(maxReceiptLength)
+const longestReceipt = { ID: longestId }
+const longestResult = { ...expectedSentResult, providerId: longestId }
+const oversizedReceiptCase = 'returns UNKNOWN for a 241-character receipt (%s)'
+const oversizedReceipts = [
+  ['uppercase', `${longestId}B`],
+  ['would fit only after trimming', ` ${longestId}`],
+] as const
+const pendingMarker = 'still pending'
+const privacyMarker = 'SYNTHETIC-CAPTURE-PROBE'
+const privacyProbeCase = 'captures an intentional synthetic log marker before restoring the console'
+const cleanupCase = 'restores all console methods when the captured operation rejects'
+const stalledBodyCase = 'aborts a stalled receipt body at the original POST deadline without retry'
+const cancelsDeadlineCase = 'cancels the deadline once a valid receipt is interpreted'
+const longestReceiptCase = 'passes the complete 240-character uppercase receipt to the outbox'
 
 const truncatedReceiptCase = 'returns UNKNOWN after one POST when a 2xx receipt contains truncated JSON'
 const truncatedReceiptBody = '{"ID":"UNFINISHED'
@@ -129,9 +154,19 @@ describe('sendPatientMailpitEmail', () => {
       malformedReceipt.ID = idValue
     }
 
-    const fetchImpl: FetchImpl = async () => Response.json(malformedReceipt)
+    const fetchImpl = async () => Response.json(malformedReceipt)
 
     await expectSendOutcome(fetchImpl, unknownResult)
+  })
+
+  it(longestReceiptCase, async () => {
+    await expectSendOutcome(async () => Response.json(longestReceipt), longestResult)
+  })
+
+  it.each(oversizedReceipts)(oversizedReceiptCase, async (_label, ID) => {
+    const receipt = { ID }
+
+    await expectSendOutcome(async () => Response.json(receipt), unknownResult)
   })
 
   it(truncatedReceiptCase, async () => {
@@ -147,7 +182,7 @@ describe('sendPatientMailpitEmail', () => {
 
   it.each(definiteFailureStatuses)(definiteFailureCase, async (status, statusText) => {
     const responseInit = { status, statusText }
-    const fetchImpl: FetchImpl = async () => new Response(null, responseInit)
+    const fetchImpl = async () => new Response(null, responseInit)
 
     await expectSendOutcome(fetchImpl, failedResult)
   })
@@ -155,7 +190,7 @@ describe('sendPatientMailpitEmail', () => {
   it('returns FAILED when fetch rejects at the network level, without retrying', async () => {
     const networkErrorMessage = 'fetch failed: network unreachable'
     const networkError = new TypeError(networkErrorMessage)
-    const fetchImpl: FetchImpl = async () => {
+    const fetchImpl = async () => {
       throw networkError
     }
 
@@ -197,27 +232,85 @@ describe('sendPatientMailpitEmail', () => {
   })
 
   it('resolves to UNKNOWN, without retrying, when the request never settles in time', async () => {
-    const timeoutAdvanceMs = 30_000
-
     vi.useFakeTimers()
 
-    const neverSettles: FetchImpl = () => new Promise<Response>(() => {})
+    const neverSettles = () => new Promise<Response>(() => {})
     const fetchStub = stubFetchResponse(neverSettles)
     const pending = sendPatientMailpitEmail(sendFixtureArgs)
 
-    await vi.advanceTimersByTimeAsync(timeoutAdvanceMs)
+    await vi.advanceTimersByTimeAsync(deadlineMs - lastMillisecond)
+    const request = requestFromCall(fetchStub)
 
-    const result = await pending
+    expect(await Promise.race([pending, pendingMarker])).toBe(pendingMarker)
+    expect(request.signal.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(lastMillisecond)
+
+    const result = await Promise.race([pending, pendingMarker])
 
     expect(result).toStrictEqual(unknownResult)
+    expect(request.signal.aborted).toBe(true)
     expect(fetchStub).toHaveBeenCalledTimes(1)
+  })
+
+  it(stalledBodyCase, async () => {
+    vi.useFakeTimers()
+    const body = new ReadableStream<Uint8Array>()
+    const response = new Response(body)
+    const fetchStub = stubFetchResponse(() => new Promise<Response>(resolve => {
+      setTimeout(() => resolve(response), headerDelayMs)
+    }))
+    const pending = sendPatientMailpitEmail(sendFixtureArgs)
+
+    await vi.advanceTimersByTimeAsync(deadlineMs - lastMillisecond)
+    const request = requestFromCall(fetchStub)
+
+    expect(response.bodyUsed).toBe(true)
+    expect(request.signal.aborted).toBe(false)
+    expect(await Promise.race([pending, pendingMarker])).toBe(pendingMarker)
+    await vi.advanceTimersByTimeAsync(lastMillisecond)
+
+    const result = await Promise.race([pending, pendingMarker])
+    const actual = { result, aborted: request.signal.aborted }
+    const expected = { result: unknownResult, aborted: true }
+
+    expect(actual).toStrictEqual(expected)
+    expect(fetchStub).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it(cancelsDeadlineCase, async () => {
+    vi.useFakeTimers()
+    const fetchStub = await expectSendOutcome(successFetchImpl, expectedSentResult)
+    const request = requestFromCall(fetchStub)
+
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(deadlineMs)
+    expect(request.signal.aborted).toBe(false)
+  })
+
+  it(privacyProbeCase, async () => {
+    const previous = console.info
+    const probe = { marker: privacyMarker }
+    const loggedText = await captureLoggedText(async () => { console.info(probe) })
+
+    expect(loggedText).toContain(privacyMarker)
+    expect(console.info).toBe(previous)
+  })
+
+  it(cleanupCase, async () => {
+    const previous = consoleMethods.map(method => console[method])
+    const error = new Error(privacyMarker)
+    const capture = captureLoggedText(async () => { throw error })
+
+    await expect(capture).rejects.toBe(error)
+    expect(consoleMethods.map(method => console[method])).toStrictEqual(previous)
   })
 
   it('does not log the recipient, html, or from address on a successful send', async () => {
     const loggedText = await captureLoggedText(async () => {
       await expectSendOutcome(successFetchImpl, expectedSentResult)
     })
-    const forbiddenValues = [fixtureTo, fixtureHtml, fixtureFrom, successMessageId]
+    const forbiddenValues = [...privateMessageFields, successMessageId]
 
     for (const value of forbiddenValues) {
       expect(loggedText).not.toContain(value)
@@ -227,12 +320,12 @@ describe('sendPatientMailpitEmail', () => {
   it('does not log the response payload when the receipt is malformed', async () => {
     const malformedLogId = 'abc123'
     const malformedLogReceipt = { ID: malformedLogId }
-    const fetchImpl: FetchImpl = async () => Response.json(malformedLogReceipt)
+    const fetchImpl = async () => Response.json(malformedLogReceipt)
 
     const loggedText = await captureLoggedText(async () => {
       await expectSendOutcome(fetchImpl, unknownResult)
     })
-    const forbiddenValues = [fixtureTo, fixtureHtml, malformedLogId]
+    const forbiddenValues = [...privateMessageFields, malformedLogId]
 
     for (const value of forbiddenValues) {
       expect(loggedText).not.toContain(value)

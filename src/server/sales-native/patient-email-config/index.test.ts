@@ -11,6 +11,11 @@ const localSupabaseOrigin = `${loopbackOrigin}:64321`
 const localPortalOrigin = `${loopbackOrigin}:3190`
 const localMailpitOrigin = `${loopbackOrigin}:64324`
 const remoteOrigin = 'https://service.example.invalid:54321'
+const secureLoopbackOrigin = 'https://127.0.0.1'
+const ftpLoopbackOrigin = 'ftp://127.0.0.1:64324'
+const wsLoopbackOrigin = 'ws://127.0.0.1:64324'
+const wssLoopbackOrigin = 'wss://127.0.0.1:64324'
+const embeddedWhitespace = 'fix\tture@example.test'
 const queryStringSuffix = '?x=1'
 const fragmentSuffix = '#x'
 const pathSuffix = '/send'
@@ -83,7 +88,18 @@ const expectedResendWithProviderKey = {
 const mailpitSelectionCase = 'returns a mailpit selection when every local Mailpit condition holds'
 
 const invalidMailpitCase = 'returns null for invalid local setting %s = %s, even with a provider key'
+const localOriginFields = [
+  'NEXT_PUBLIC_SUPABASE_URL',
+  'PATIENT_LOCAL_PORTAL_ORIGIN',
+  'PATIENT_MAILPIT_ORIGIN',
+]
+const unsupportedOrigins = [ftpLoopbackOrigin, wsLoopbackOrigin, wssLoopbackOrigin]
+const schemeCases = localOriginFields.flatMap(field =>
+  unsupportedOrigins.map((origin): [string, string] => [field, origin]))
+const secureOriginsCase = 'accepts bare HTTPS loopback origins with explicit non-default ports'
 const localInvalidSettings = [
+  ...schemeCases,
+  ['PATIENT_EMAIL_FROM_ADDRESS', embeddedWhitespace],
   ['NEXT_PUBLIC_SUPABASE_URL', `${localSupabaseOrigin}${queryStringSuffix}`],
   ['NEXT_PUBLIC_SUPABASE_URL', `${localSupabaseOrigin}${fragmentSuffix}`],
   ['NEXT_PUBLIC_SUPABASE_URL', `${localSupabaseOrigin}${pathSuffix}`],
@@ -119,6 +135,7 @@ const resendApiKeyVariants: Array<[string, ReturnType<typeof patientEmailConfig>
 
 const resendInvalidCase = 'returns null for a non-local %s = %s, even with a provider key present'
 const resendInvalidSettings: Array<[string, string | undefined]> = [
+  ['PATIENT_EMAIL_FROM_ADDRESS', embeddedWhitespace],
   ['PATIENT_EMAIL_FROM_ADDRESS', undefined],
   ['PATIENT_EMAIL_FROM_ADDRESS', emptyStringValue],
   ['PATIENT_EMAIL_FROM_ADDRESS', invalidAddressLiteral],
@@ -156,6 +173,17 @@ function expectInvalidWithProviderKey(
 describe('patientEmailConfig', () => {
   it(mailpitSelectionCase, () => {
     expectConfigResult(localEnv, expectedMailpitSelection)
+  })
+
+  it(secureOriginsCase, () => {
+    const authOrigin = `${secureLoopbackOrigin}:64321`
+    const portalOrigin = `${secureLoopbackOrigin}:3190`
+    const mailpitOrigin = `${secureLoopbackOrigin}:64324`
+    const env = { ...localEnv, NEXT_PUBLIC_SUPABASE_URL: authOrigin,
+      PATIENT_LOCAL_PORTAL_ORIGIN: portalOrigin, PATIENT_MAILPIT_ORIGIN: mailpitOrigin }
+    const selection = { ...expectedMailpitSelection, authOrigin, portalOrigin, mailpitOrigin }
+
+    expectConfigResult(env, selection)
   })
 
   it.each(localInvalidSettings)(invalidMailpitCase, (setting, value) => {

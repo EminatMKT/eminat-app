@@ -10,6 +10,7 @@ export const FIELD_SUBJECT = 'Subject'
 export const FIELD_HTML = 'HTML'
 export const FIELD_TEXT = 'Text'
 export const FIELD_RECEIPT_ID = 'ID'
+export const MAX_RECEIPT_ID_LENGTH = 240
 export const STATUS_SENT = 'SENT'
 export const STATUS_UNKNOWN = 'UNKNOWN'
 export const STATUS_FAILED = 'FAILED'
