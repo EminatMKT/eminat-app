@@ -1,5 +1,6 @@
 import {
   CONTENT_TYPE_JSON,
+  FIELD_EMAIL,
   FIELD_FROM,
   FIELD_HTML,
   FIELD_RECEIPT_ID,
@@ -24,14 +25,14 @@ function isSendableReceiptId(candidate: unknown): candidate is string {
   // PostgreSQL length(text) counts code points in the original, untrimmed ID.
   const characters = Array.from(rawId)
   const fitsOutbox = characters.length <= MAX_RECEIPT_ID_LENGTH
-  const sendable = fitsOutbox && trimmed !== '' && trimmed === trimmed.toUpperCase()
+  const sendable = fitsOutbox && trimmed.length > 0
 
   return sendable
 }
 
 const buildPayload = (args) => ({
-  [FIELD_FROM]: args.from,
-  [FIELD_TO]: [args.to],
+  [FIELD_FROM]: { [FIELD_EMAIL]: args.from },
+  [FIELD_TO]: [{ [FIELD_EMAIL]: args.to }],
   [FIELD_SUBJECT]: args.subject,
   [FIELD_HTML]: args.html,
   [FIELD_TEXT]: args.text,

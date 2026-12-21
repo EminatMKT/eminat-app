@@ -100,10 +100,9 @@ async function captureLoggedText(run: () => Promise<void>) {
   }
 }
 
-const malformedIdCase = 'returns UNKNOWN for a non-uppercase or blank receipt ID (%s)'
+const malformedIdCase = 'returns UNKNOWN for a missing or blank receipt ID (%s)'
 const malformedIdVariants: Array<[string, string | undefined]> = [
-  ['lowercase id', 'abc123'],
-  ['mixed-case id', 'AbC123'],
+  ['whitespace-only id', ' \t\n'],
   ['empty string id', ''],
   ['missing id field', undefined],
 ]
@@ -112,6 +111,13 @@ const deadlineMs = 12_000
 const headerDelayMs = 8_000
 const lastMillisecond = 1
 const maxReceiptLength = 240
+const opaqueReceiptCase = 'preserves opaque receipt %s byte-for-byte'
+const opaqueReceipts = [
+  ['lowercase', 'abc123'],
+  ['mixed case', 'AbC123'],
+  ['padded and decomposed Unicode', '  Ab/c:e\u0301.42\t'],
+  ['240 supplementary characters', '📧'.repeat(maxReceiptLength)],
+]
 const longestId = 'A'.repeat(maxReceiptLength)
 const longestReceipt = { ID: longestId }
 const longestResult = { ...expectedSentResult, providerId: longestId }
@@ -157,6 +163,13 @@ describe('sendPatientMailpitEmail', () => {
     const fetchImpl = async () => Response.json(malformedReceipt)
 
     await expectSendOutcome(fetchImpl, unknownResult)
+  })
+
+  it.each(opaqueReceipts)(opaqueReceiptCase, async (_label, ID) => {
+    const receipt = { ID }
+    const expected = { ...expectedSentResult, providerId: ID }
+
+    await expectSendOutcome(async () => Response.json(receipt), expected)
   })
 
   it(longestReceiptCase, async () => {
@@ -207,16 +220,16 @@ describe('sendPatientMailpitEmail', () => {
 
     const payload = await request.json()
     const bodyFieldPairs = [
-      [payload.From ?? payload.from, fixtureFrom],
       [payload.Subject ?? payload.subject, fixtureSubject],
       [payload.HTML ?? payload.Html ?? payload.html, fixtureHtml],
       [payload.Text ?? payload.text, fixtureText],
     ]
-    const recipients = payload.To ?? payload.to
+    const recipients = payload.To
     const [to] = recipients
 
     expect(recipients).toHaveLength(1)
-    expect(to.Email ?? to.email ?? to).toBe(fixtureTo)
+    expect(to).toStrictEqual({ Email: fixtureTo })
+    expect(payload.From).toStrictEqual({ Email: fixtureFrom })
 
     for (const [actual, expectedValue] of bodyFieldPairs) {
       expect(actual).toBe(expectedValue)
@@ -319,7 +332,7 @@ describe('sendPatientMailpitEmail', () => {
 
   it('does not log the response payload when the receipt is malformed', async () => {
     const malformedLogId = 'abc123'
-    const malformedLogReceipt = { ID: malformedLogId }
+    const malformedLogReceipt = { ID: [malformedLogId] }
     const fetchImpl = async () => Response.json(malformedLogReceipt)
 
     const loggedText = await captureLoggedText(async () => {

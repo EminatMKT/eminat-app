@@ -106,7 +106,7 @@ const message = {
 const dashboardUrl = 'https://portal.corazonsalud.health/dashboard'
 // A link valid for either transport lets this test detect a send, not a template rejection.
 const portalMessage = { ...message, content: { ...message.content, actionUrl: dashboardUrl } }
-const mailpitReceipt = { ID: 'FIXTURE-MAILPIT-MESSAGE' }
+const mailpitReceipt = { ID: ' Fixture-MaIlPiT-Message ' }
 const mailpitUrl = `${localEnv.PATIENT_MAILPIT_ORIGIN}${mailpitSendPath}`
 const expectedReceipt = { status: 'SENT', providerId: mailpitReceipt.ID }
 const methodPost = 'POST'
@@ -237,13 +237,13 @@ describe('Patient Portal transactional email', () => {
       const payload = await request.json()
       const text: string = payload.Text ?? payload.text
       const html: string = payload.HTML ?? payload.Html ?? payload.html
-      const addresses = payload.To ?? payload.to
-      const [to] = addresses
-      const from = payload.From ?? payload.from
+      const addresses = payload.To
+      const expectedRecipient = { Email: message.recipient }
+      const expectedSender = { Email: localEnv.PATIENT_EMAIL_FROM_ADDRESS }
 
       expect(addresses).toHaveLength(1)
-      expect(to.Email ?? to.email ?? to).toBe(message.recipient)
-      expect(from.Email ?? from.email ?? from).toBe(localEnv.PATIENT_EMAIL_FROM_ADDRESS)
+      expect(addresses).toStrictEqual([expectedRecipient])
+      expect(payload.From).toStrictEqual(expectedSender)
       expect(text).toContain(actionUrl)
       expect(html).toContain(escapedAction)
 
