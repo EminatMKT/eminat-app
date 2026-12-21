@@ -103,6 +103,9 @@ const malformedIdVariants: Array<[string, string | undefined]> = [
   ['missing id field', undefined],
 ]
 
+const truncatedReceiptCase = 'returns UNKNOWN after one POST when a 2xx receipt contains truncated JSON'
+const truncatedReceiptBody = '{"ID":"UNFINISHED'
+
 const definiteFailureCase = 'returns FAILED for an HTTP %s response with a clear status code'
 const definiteFailureStatuses: Array<[number, string]> = [
   [400, 'Bad Request'],
@@ -129,6 +132,17 @@ describe('sendPatientMailpitEmail', () => {
     const fetchImpl: FetchImpl = async () => Response.json(malformedReceipt)
 
     await expectSendOutcome(fetchImpl, unknownResult)
+  })
+
+  it(truncatedReceiptCase, async () => {
+    const response = new Response(truncatedReceiptBody)
+    const fetchStub = stubFetchResponse(async () => response)
+    const result = await sendPatientMailpitEmail(sendFixtureArgs)
+    const request = requestFromCall(fetchStub)
+
+    expect(fetchStub).toHaveBeenCalledOnce()
+    expect(request.method).toBe(methodPost)
+    expect(result).toStrictEqual(unknownResult)
   })
 
   it.each(definiteFailureStatuses)(definiteFailureCase, async (status, statusText) => {

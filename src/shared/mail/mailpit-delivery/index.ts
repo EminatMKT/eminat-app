@@ -114,10 +114,10 @@ async function interpretSuccessfulResponse(response) {
 }
 
 async function resolveHttpOutcome(response) {
-  const failed = !response.ok
-  const outcome = failed
-    ? buildFailureOutcome()
-    : await interpretSuccessfulResponse(response)
+  const unknown: MailpitOutcome = { status: STATUS_UNKNOWN }
+  const outcome = response.ok
+    ? await interpretSuccessfulResponse(response).catch(() => unknown)
+    : buildFailureOutcome()
 
   return outcome
 }

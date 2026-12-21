@@ -58,6 +58,7 @@ const mailpitCases = [
   { label: 'explicit local with a Resend key', tier: 'local', key: fixtureProviderKey },
   { label: 'default local with a Resend key', tier: undefined, key: fixtureProviderKey },
 ]
+const productionReadinessCase = 'requires a Resend key for patient email readiness in explicit production'
 const productionSendCase = 'uses the configured Resend account for explicit production'
 const fetchName = 'fetch'
 const mailpitSendPath = '/api/v1/send'
@@ -153,6 +154,13 @@ describe('Patient Portal transactional email', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it(productionReadinessCase, () => {
+    const withKey = { ...env, RESEND_API_KEY: fixtureProviderKey }
+
+    expect(patientEmailConfigured(withKey)).toBe(true)
+    expect(patientEmailConfigured(env)).toBe(false)
   })
 
   it(productionSendCase, async () => {

@@ -26,7 +26,7 @@ const subjects: Record<Kind, string> = {
 
 export function patientEmailConfigured(env: Record<string, string | undefined> = process.env) {
   const config = patientEmailConfig(env)
-  const configured = Boolean(config)
+  const configured = config?.kind === MAILPIT_KIND || Boolean(config?.apiKey)
 
   return configured
 }
