@@ -10,7 +10,7 @@ Codex, opencode, etc.).
 > (modules, roles/permissions, env/tiers, migrations flow, shared components, guardrails) updates
 > AGENTS.md in the same branch.
 >
-> **Reviewed current through:** `f35f6f16`. The guard
+> **Reviewed current through:** `13f39e6d`. The guard
 > (`agents-md-current`) compares this value against `origin/main`'s, not whether the file was
 > touched: bumping it on the branch that touches an area documented here is what unblocks the
 > push — an edit elsewhere in the document without bumping this value still blocks it.
@@ -330,6 +330,8 @@ src/
     context/           ← AppContext: authenticated user, activities, catalogs
     db/                ← env.client/env.server, the supabase.ts singleton, supabaseAdmin.ts,
                          requireAdmin.ts / requireAccess.ts (API route guards)
+    mail/              ← select-email-transport/ chooses the provider by tier;
+                         mailpit-delivery/ handles local delivery
     constants/         ← brands, months/quarters, Kanban columns, colors
     components/        ← shared UI (shell, ui, dashboard, filters, Avatar, ...)
     hooks/             ← cross-cutting hooks (useUserPreference, usePersistedState, useClock)
@@ -345,6 +347,12 @@ src/
 supabase/
   config.toml  migrations/  seed/  prechecks/  rollback/  checks/
 ```
+
+**Known debt — Resend delivery is not shared.** Patient email and corporate welcome use the same
+transport selector, but `src/server/sales-native/patient-email-delivery.ts` and
+`src/server/mail/welcome/index.ts` each call the Resend SDK directly. A shared Resend adapter is
+future work. It should handle only the SDK call: patient email owns its idempotency key and never
+falls back to another provider; corporate welcome owns its recipients and sends only in production.
 
 **Where a feature's backend logic lives, by role, not by feature:**
 
@@ -490,6 +498,13 @@ during the transition), same as the `repository/` rename above.
   `getModulesForRole(map, role)`), and gate the data with RLS (`has_module(slug)`).
 - **Supabase on the client:** always the singleton from `src/shared/db/supabase.ts`, never a
   new client; `supabaseAdmin` only in API routes.
+- **Tier classification ("is this `local` or not") lives in `src/shared/db/env.client.ts`,
+  nowhere else.** `isProdDb`/`isDevDb` read the real, already-parsed `process.env`; `isLocalAppEnv`
+  is the same decision made pure and parameterized, for code that must classify an injected or
+  test env instead of the real one (e.g. `patient-email-config`, which needs synthetic fixtures
+  to test Mailpit/Resend selection without touching the real process env). A feature never
+  re-derives "is this local" by comparing `NEXT_PUBLIC_APP_ENV` to a literal itself — it imports
+  `isLocalAppEnv` (or `isDevDb`/`isProdDb` for the real, ambient process) from `env.client.ts`.
 - **i18n:** every visible text goes through `useT()` with keys in `es.json` / `en.json`, with no
   markers to skip the check.
 - **TypeScript with no `any`.**
@@ -515,6 +530,22 @@ during the transition), same as the `repository/` rename above.
   code — until that catalog exists, the fixed name in
   `src/features/tasks/utils/report-html/disclaimer/constants.ts` is
   known, unfixed debt, tracked right here (not in a personal `.todo`).
+- **A real person's row id, not a role, is hardcoded as the default actor for automated and
+  patient self-service writes.** `c67e9779-9e87-48b0-9f6c-bf6a0c8cebad` (Freddy's
+  `sales_members` row) is hardcoded independently in four places:
+  `src/server/sales-native/patient-qbo-auth.ts` (`FREDDY_MEMBER`),
+  `src/server/sales-native/quickbooks/connection.ts` (`FREDDY_FALLBACK_MEMBER_ID`),
+  `src/server/sales-native/quickbooks/reconcile-worker.ts` (`FALLBACK_MEMBER_ID`), and again
+  as the `PATIENT_SALES_OWNER_MEMBER_ID` env var read by
+  `src/app/api/patient/v1/[resource]/route.ts`'s `scope()`. The first of these is a
+  tightly-guarded, self-expiring compatibility shim (it only matches one specific
+  `sales_members` row while it stays `status='pending'`, `role='SUPERADMIN'`, carrying a
+  dated `evidence_ref`) — reasonable as designed. The other three have no such guard: every
+  patient self-service write (claim contact, add/remove household member, update profile)
+  and every automated QuickBooks reconciliation action is permanently attributed to Freddy's
+  member id, with nothing checking it is still a valid, active member. **Known, unfixed
+  debt, tracked right here**: the fix is a dedicated, non-human "system"/"service"
+  `sales_members` row these flows point to instead of a real person's id — not attempted yet.
 - **No file in this repo instructs an AI agent to skip human review or authorization.** It
   happened once, across two open pull requests: review documents in `corazon-salud-portal`'s
   PR #1 (not this repo), with wording like "no Wagner dependency" and "No repeat authorization

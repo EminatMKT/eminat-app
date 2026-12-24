@@ -1,44 +1,49 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { Resend } from 'resend'
-import { renderPatientEmail, type PatientEmail } from './patient-email-template'
-
-type Kind = 'verification' | 'welcome' | 'invoice' | 'activation' | 'recovery'
-export type PatientEmailRequest = {
-  kind: Kind; eventId: string; recipient: string; content: PatientEmail
-}
-type Provider = { emails: { send: (message: {
-  from: string; to: string; subject: string; html: string; text: string
-}, options: { idempotencyKey: string }) => Promise<{
-  data: { id: string } | null; error: { message: string } | null
-}> } }
-
-const subjects: Record<Kind, string> = {
-  verification: 'Confirma tu cuenta de Corazón Salud',
-  welcome: '¡Bienvenido a Corazón Salud!',
-  invoice: 'Tu pago de Corazón Salud está disponible',
-  activation: 'Tu membresía Corazón Salud ya está activa',
-  recovery: 'Restablece tu contraseña de Corazón Salud',
-}
+import { renderPatientEmail } from './patient-email-template'
+import patientEmailConfig from './patient-email-config'
+import { MAILPIT_KIND } from '@/shared/mail/select-email-transport/constants'
+import sendMailpitEmail from '@/shared/mail/mailpit-delivery'
+import { SUBJECTS as subjects } from './patient-email-delivery/constants'
+import type { PatientEmailRequest, Provider } from './patient-email-delivery/types'
 
 export function patientEmailConfigured(env: Record<string, string | undefined> = process.env) {
-  const address = env.PATIENT_EMAIL_FROM_ADDRESS?.trim() ?? ''
-  const outboxKey = env.PATIENT_EMAIL_OUTBOX_KEY ?? ''
-  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) && Boolean(env.RESEND_API_KEY) &&
-    /^[A-Za-z0-9+/]{43}=$/.test(outboxKey) && Buffer.from(outboxKey, 'base64').length === 32
+  const config = patientEmailConfig(env)
+  const configured = config?.kind === MAILPIT_KIND || Boolean(config?.apiKey)
+
+  return configured
 }
 
 export async function sendPatientEmail(args: PatientEmailRequest,
   options: { provider?: Provider; env?: Record<string, string | undefined> } = {}) {
   const env = options.env ?? process.env
-  const address = env.PATIENT_EMAIL_FROM_ADDRESS?.trim() ?? ''
-  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) ||
-      !env.RESEND_API_KEY && !options.provider ||
-      !/^[a-zA-Z0-9-]{8,128}$/.test(args.eventId) ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipient))
-    return { status: 'NOT_CONFIGURED' as const }
-  const { html, text } = renderPatientEmail(args.content)
-  const provider = options.provider ?? new Resend(env.RESEND_API_KEY!)
+  const config = patientEmailConfig(env)
+  const unavailable = { status: 'NOT_CONFIGURED' as const }
+
+  if (!config) return unavailable
+
+  const address = config.address
+  const usesMailpit = config.kind === MAILPIT_KIND
+  const lacksProvider = !usesMailpit && !config.apiKey && !options.provider
+  const validEvent = /^[a-zA-Z0-9-]{8,128}$/.test(args.eventId)
+  const validRecipient = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.recipient)
+
+  if (lacksProvider || !validEvent || !validRecipient) return unavailable
+
+  const allowedOrigins = usesMailpit ? [config.authOrigin, config.portalOrigin] : []
+  const assetOrigin = usesMailpit ? config.portalOrigin : undefined
+  const { html, text } = renderPatientEmail(args.content, allowedOrigins, assetOrigin)
+  if (usesMailpit) {
+    const mailpitMessage = {
+      from: address, to: args.recipient, subject: subjects[args.kind], html, text,
+      mailpitOrigin: config.mailpitOrigin,
+    }
+    const mailpitResult = await sendMailpitEmail(mailpitMessage)
+
+    return mailpitResult
+  }
+  const provider = options.provider ?? new Resend(config.apiKey)
   try {
     const result = await provider.emails.send({
       from: `Corazón Salud <${address}>`, to: args.recipient,

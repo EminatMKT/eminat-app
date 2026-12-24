@@ -1,0 +1,16 @@
+export const MAILPIT_SEND_PATH = '/api/v1/send'
+export const HTTP_METHOD_POST = 'POST'
+export const HEADER_CONTENT_TYPE = 'content-type'
+export const CONTENT_TYPE_JSON = 'application/json'
+export const REQUEST_TIMEOUT_MS = 12_000
+export const FIELD_EMAIL = 'Email'
+export const FIELD_FROM = 'From'
+export const FIELD_TO = 'To'
+export const FIELD_SUBJECT = 'Subject'
+export const FIELD_HTML = 'HTML'
+export const FIELD_TEXT = 'Text'
+export const FIELD_RECEIPT_ID = 'ID'
+export const MAX_RECEIPT_ID_LENGTH = 240
+export const STATUS_SENT = 'SENT'
+export const STATUS_UNKNOWN = 'UNKNOWN'
+export const STATUS_FAILED = 'FAILED'

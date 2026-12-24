@@ -1,7 +1,4 @@
 const portal = 'https://portal.corazonsalud.health'
-const logo = `${portal}/corazon-salud.svg`
-const emc = `${portal}/emc_logo_white.svg`
-const cori = `${portal}/cori-official.png`
 
 export type PatientEmail = {
   title: string
@@ -15,12 +12,20 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]!)
 
-export function renderPatientEmail(input: PatientEmail) {
+const PRODUCTION_LINK_HOSTS = ['portal.corazonsalud.health', 'ruedelunbtaomhrzgelc.supabase.co']
+
+export function renderPatientEmail(input: PatientEmail, allowedOrigins: readonly string[] = [], assetOrigin: string = portal) {
+  const logo = `${assetOrigin}/corazon-salud.svg`
+  const emc = `${assetOrigin}/emc_logo_white.svg`
+  const cori = `${assetOrigin}/cori-official.png`
   const title = escapeHtml(input.title)
   const message = escapeHtml(input.message)
   const actionLabel = escapeHtml(input.actionLabel)
   const actionUrl = new URL(input.actionUrl)
-  if (actionUrl.protocol !== 'https:' || !['portal.corazonsalud.health', 'ruedelunbtaomhrzgelc.supabase.co'].includes(actionUrl.hostname))
+  const isProductionLink = actionUrl.protocol === 'https:'
+    && PRODUCTION_LINK_HOSTS.includes(actionUrl.hostname)
+  const isAllowedLocalLink = allowedOrigins.includes(actionUrl.origin)
+  if (!isProductionLink && !isAllowedLocalLink)
     throw new Error('PATIENT_EMAIL_LINK_INVALID')
   const rows = (input.details ?? []).map(({ label, value }) =>
     `<tr><td style="padding:7px 0;color:#59717b">${escapeHtml(label)}</td><td style="padding:7px 0;text-align:right;font-weight:700;color:#193b48">${escapeHtml(value)}</td></tr>`).join('')
