@@ -1,7 +1,8 @@
 import 'server-only'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from '@/shared/db/supabaseAdmin'
-import { sendPatientEmail, type PatientEmailRequest } from './patient-email-delivery'
+import { sendPatientEmail } from './patient-email-delivery'
+import type { PatientEmailRequest } from './patient-email-delivery/types'
 
 type OutboxRow = {
   id: string

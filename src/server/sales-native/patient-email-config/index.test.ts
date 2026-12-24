@@ -4,6 +4,8 @@ import {
   it,
   vi,
 } from 'vitest'
+import { MAILPIT_KIND, RESEND_KIND } from '@/shared/mail/select-email-transport/constants'
+import { BASE64_ENCODING, NODE_ENV_DEVELOPMENT, NODE_ENV_TEST } from './constants'
 import patientEmailConfig from '.'
 
 const loopbackOrigin = 'http://127.0.0.1'
@@ -22,10 +24,9 @@ const pathSuffix = '/send'
 
 const fixtureKeyBytes = 32
 const fixtureKeyFill = 7
-const keyEncoding = 'base64'
-const outboxKey = Buffer.alloc(fixtureKeyBytes, fixtureKeyFill).toString(keyEncoding)
+const outboxKey = Buffer.alloc(fixtureKeyBytes, fixtureKeyFill).toString(BASE64_ENCODING)
 const wrongLengthKeyBytes = 16
-const wrongLengthKey = Buffer.alloc(wrongLengthKeyBytes, fixtureKeyFill).toString(keyEncoding)
+const wrongLengthKey = Buffer.alloc(wrongLengthKeyBytes, fixtureKeyFill).toString(BASE64_ENCODING)
 const invalidKeyLiteral = 'invalid'
 
 const fromAddress = 'fixture@example.test'
@@ -35,7 +36,6 @@ const emptyStringValue = ''
 
 const appEnvLocal = 'local'
 const appEnvPreview = 'preview'
-const nodeEnvTest = 'test'
 const productionLiteral = 'production'
 
 const appEnvVarName = 'NEXT_PUBLIC_APP_ENV'
@@ -51,7 +51,7 @@ const localEnv = {
   PATIENT_EMAIL_FROM_ADDRESS: fromAddress,
   PATIENT_EMAIL_OUTBOX_KEY: outboxKey,
   NEXT_PUBLIC_APP_ENV: appEnvLocal,
-  NODE_ENV: nodeEnvTest,
+  NODE_ENV: NODE_ENV_TEST,
   NEXT_PUBLIC_SUPABASE_URL: localSupabaseOrigin,
   PATIENT_LOCAL_PORTAL_ORIGIN: localPortalOrigin,
   PATIENT_MAILPIT_ORIGIN: localMailpitOrigin,
@@ -64,7 +64,7 @@ const resendBaseEnv = {
 }
 
 const expectedMailpitSelection = {
-  kind: 'mailpit',
+  kind: MAILPIT_KIND,
   address: fromAddress,
   authOrigin: localSupabaseOrigin,
   portalOrigin: localPortalOrigin,
@@ -72,14 +72,14 @@ const expectedMailpitSelection = {
 }
 
 const expectedResendDefault = {
-  kind: 'resend',
+  kind: RESEND_KIND,
   address: fromAddress,
   apiKey: undefined,
   outboxReady: true,
 }
 
 const expectedResendWithProviderKey = {
-  kind: 'resend',
+  kind: RESEND_KIND,
   address: fromAddress,
   apiKey: fixtureProviderKey,
   outboxReady: true,
@@ -125,7 +125,13 @@ const localInvalidSettings = [
 ] as const
 
 const invalidTierCase = 'rejects unrecognized app tier %j even when both transports have credentials'
-const invalidTiers = [appEnvPreview, emptyStringValue, 'development', 'Production', 'production ']
+const invalidTiers = [
+  appEnvPreview,
+  emptyStringValue,
+  NODE_ENV_DEVELOPMENT,
+  'Production',
+  'production ',
+]
 
 const resendApiKeyCase = 'resolves RESEND_API_KEY = %s to apiKey %s in the Resend selection'
 const resendApiKeyVariants: Array<[string, ReturnType<typeof patientEmailConfig>]> = [
@@ -179,9 +185,18 @@ describe('patientEmailConfig', () => {
     const authOrigin = `${secureLoopbackOrigin}:64321`
     const portalOrigin = `${secureLoopbackOrigin}:3190`
     const mailpitOrigin = `${secureLoopbackOrigin}:64324`
-    const env = { ...localEnv, NEXT_PUBLIC_SUPABASE_URL: authOrigin,
-      PATIENT_LOCAL_PORTAL_ORIGIN: portalOrigin, PATIENT_MAILPIT_ORIGIN: mailpitOrigin }
-    const selection = { ...expectedMailpitSelection, authOrigin, portalOrigin, mailpitOrigin }
+    const env = {
+      ...localEnv,
+      NEXT_PUBLIC_SUPABASE_URL: authOrigin,
+      PATIENT_LOCAL_PORTAL_ORIGIN: portalOrigin,
+      PATIENT_MAILPIT_ORIGIN: mailpitOrigin,
+    }
+    const selection = {
+      ...expectedMailpitSelection,
+      authOrigin,
+      portalOrigin,
+      mailpitOrigin,
+    }
 
     expectConfigResult(env, selection)
   })
@@ -197,7 +212,11 @@ describe('patientEmailConfig', () => {
   })
 
   it('does not default a missing tier to Resend when Mailpit is incomplete', () => {
-    const env = { ...resendBaseEnv, NEXT_PUBLIC_APP_ENV: undefined, RESEND_API_KEY: fixtureProviderKey }
+    const env = {
+      ...resendBaseEnv,
+      NEXT_PUBLIC_APP_ENV: undefined,
+      RESEND_API_KEY: fixtureProviderKey,
+    }
 
     expectConfigRejected(env)
   })
@@ -207,7 +226,11 @@ describe('patientEmailConfig', () => {
   })
 
   it('selects Resend for explicit production even with the local origins present', () => {
-    const env = { ...localEnv, NEXT_PUBLIC_APP_ENV: productionLiteral, RESEND_API_KEY: fixtureProviderKey }
+    const env = {
+      ...localEnv,
+      NEXT_PUBLIC_APP_ENV: productionLiteral,
+      RESEND_API_KEY: fixtureProviderKey,
+    }
 
     expectConfigResult(env, expectedResendWithProviderKey)
   })

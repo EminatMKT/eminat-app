@@ -1,18 +1,39 @@
-import { describe, expect, it, vi } from 'vitest'
-import { patientEmailConfigured, sendPatientEmail } from './patient-email-delivery'
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import * as mailpitWire from '@/shared/mail/mailpit-delivery/constants'
+import { RESEND_KIND } from '@/shared/mail/select-email-transport/constants'
+import { BASE64_ENCODING, NODE_ENV_TEST } from '@/server/sales-native/patient-email-config/constants'
+import type * as Delivery from '@/server/sales-native/patient-email-delivery'
 
-const { sdkSend, sdkModule } = vi.hoisted(() => ({ sdkSend: vi.fn(), sdkModule: 'resend' }))
-vi.mock(sdkModule, () => ({ Resend: class { emails = { send: sdkSend } } }))
+const deliveryModulePath = '@/server/sales-native/patient-email-delivery'
+let patientEmailConfigured: typeof Delivery.patientEmailConfigured
+let sendPatientEmail: typeof Delivery.sendPatientEmail
+
+// The SDK package shares its name with RESEND_KIND. vi.mock is hoisted above imports and cannot
+// read it, so vi.doMock registers the fake and the module under test is loaded afterwards.
+const sdkSend = vi.fn()
+vi.doMock(RESEND_KIND, () => ({ Resend: class { emails = { send: sdkSend } } }))
+
+beforeAll(async () => {
+  const delivery: typeof Delivery = await import(deliveryModulePath)
+
+  patientEmailConfigured = delivery.patientEmailConfigured
+  sendPatientEmail = delivery.sendPatientEmail
+})
 
 const loopbackOrigin = 'http://127.0.0.1'
 const fixtureKeyBytes = 32
 const fixtureKeyFill = 7
-const keyEncoding = 'base64'
 const localEnv = {
   PATIENT_EMAIL_FROM_ADDRESS: 'fixture@example.test',
-  PATIENT_EMAIL_OUTBOX_KEY: Buffer.alloc(fixtureKeyBytes, fixtureKeyFill).toString(keyEncoding),
+  PATIENT_EMAIL_OUTBOX_KEY: Buffer.alloc(fixtureKeyBytes, fixtureKeyFill).toString(BASE64_ENCODING),
   NEXT_PUBLIC_APP_ENV: 'local',
-  NODE_ENV: 'test',
+  NODE_ENV: NODE_ENV_TEST,
   NEXT_PUBLIC_SUPABASE_URL: `${loopbackOrigin}:64321`,
   PATIENT_LOCAL_PORTAL_ORIGIN: `${loopbackOrigin}:3190`,
   PATIENT_MAILPIT_ORIGIN: `${loopbackOrigin}:64324`,
@@ -42,21 +63,48 @@ const invalidLocalSettings = [
 const readinessCase = 'accepts default-local settings but rejects preview with the same credentials'
 const previewAppEnv = 'preview'
 const blockedCases = [
-  { label: 'missing Mailpit origin with a key', tier: 'local', origin: undefined,
-    key: fixtureProviderKey, inject: false },
-  { label: 'remote Mailpit origin with only a provider', tier: 'local', origin: remoteOrigin,
-    key: undefined, inject: true },
-  { label: 'missing tier and Mailpit origin', tier: undefined, origin: undefined,
-    key: fixtureProviderKey, inject: true },
-  { label: 'preview with otherwise valid settings', tier: previewAppEnv,
-    origin: localEnv.PATIENT_MAILPIT_ORIGIN, key: fixtureProviderKey, inject: true },
+  {
+    label: 'missing Mailpit origin with a key',
+    tier: 'local',
+    origin: undefined,
+    key: fixtureProviderKey,
+    inject: false,
+  },
+  {
+    label: 'remote Mailpit origin with only a provider',
+    tier: 'local',
+    origin: remoteOrigin,
+    key: undefined,
+    inject: true,
+  },
+  {
+    label: 'missing tier and Mailpit origin',
+    tier: undefined,
+    origin: undefined,
+    key: fixtureProviderKey,
+    inject: true,
+  },
+  {
+    label: 'preview with otherwise valid settings',
+    tier: previewAppEnv,
+    origin: localEnv.PATIENT_MAILPIT_ORIGIN,
+    key: fixtureProviderKey,
+    inject: true,
+  },
 ]
 const originFields = ['NEXT_PUBLIC_SUPABASE_URL', 'PATIENT_LOCAL_PORTAL_ORIGIN', 'PATIENT_MAILPIT_ORIGIN']
 const unsupportedOrigin = 'ftp://127.0.0.1:3190'
 const blockedSettings = [
-  ...blockedCases.map(({ label, inject, ...values }) => ({ label, inject,
-    settings: { ...localEnv, NEXT_PUBLIC_APP_ENV: values.tier,
-      PATIENT_MAILPIT_ORIGIN: values.origin, RESEND_API_KEY: values.key } })),
+  ...blockedCases.map(({ label, inject, ...values }) => ({
+    label,
+    inject,
+    settings: {
+      ...localEnv,
+      NEXT_PUBLIC_APP_ENV: values.tier,
+      PATIENT_MAILPIT_ORIGIN: values.origin,
+      RESEND_API_KEY: values.key,
+    },
+  })),
   ...originFields.map(field => ({ label: `non-HTTP(S) ${field}`, inject: true,
     settings: { ...localEnv, RESEND_API_KEY: fixtureProviderKey, [field]: unsupportedOrigin } })),
 ]
@@ -81,7 +129,6 @@ const productionSenders = [
 const productionReadinessCase = 'requires a Resend key for patient email readiness in explicit production'
 const productionSendCase = 'uses the configured Resend account for explicit production with sender %j'
 const fetchName = 'fetch'
-const mailpitSendPath = '/api/v1/send'
 const verifyPath = '/auth/v1/verify'
 const localLogin = `${localEnv.PATIENT_LOCAL_PORTAL_ORIGIN}/login`
 const verificationQuery = {
@@ -107,16 +154,12 @@ const dashboardUrl = 'https://portal.corazonsalud.health/dashboard'
 // A link valid for either transport lets this test detect a send, not a template rejection.
 const portalMessage = { ...message, content: { ...message.content, actionUrl: dashboardUrl } }
 const mailpitReceipt = { ID: ' Fixture-MaIlPiT-Message ' }
-const mailpitUrl = `${localEnv.PATIENT_MAILPIT_ORIGIN}${mailpitSendPath}`
-const expectedReceipt = { status: 'SENT', providerId: mailpitReceipt.ID }
-const methodPost = 'POST'
+const mailpitUrl = `${localEnv.PATIENT_MAILPIT_ORIGIN}${mailpitWire.MAILPIT_SEND_PATH}`
+const expectedReceipt = { status: mailpitWire.STATUS_SENT, providerId: mailpitReceipt.ID }
 const denyRedirects = 'error'
-const contentType = 'content-type'
-const jsonType = 'application/json'
 const ampEntity = '&amp;'
 const escapedAction = actionUrl.replaceAll(/&/g, ampEntity)
 
-const statusSent = 'SENT'
 const statusNotConfigured = 'NOT_CONFIGURED'
 const expectedPatientFrom = 'Corazón Salud <notifications@stratixsolutions.us>'
 const staffBrandingPattern = /Stratix Meet|LILLY|CRM|Supabase/
@@ -163,9 +206,18 @@ describe('Patient Portal transactional email', () => {
 
     try {
       const result = await sendPatientEmail(portalMessage, options)
-      const observed = { result, provider: send.mock.calls.length, sdk: sdkSend.mock.calls.length,
-        http: fetchStub.mock.calls.length }
-      const expected = { result: { status: statusNotConfigured }, provider: 0, sdk: 0, http: 0 }
+      const observed = {
+        result,
+        provider: send.mock.calls.length,
+        sdk: sdkSend.mock.calls.length,
+        http: fetchStub.mock.calls.length,
+      }
+      const expected = {
+        result: { status: statusNotConfigured },
+        provider: 0,
+        sdk: 0,
+        http: 0,
+      }
 
       expect(observed).toStrictEqual(expected)
     } finally {
@@ -186,7 +238,7 @@ describe('Patient Portal transactional email', () => {
       PATIENT_EMAIL_FROM_ADDRESS: address }
     const options = { env: settings }
     const fetchStub = vi.fn<typeof fetch>()
-    const expected = { status: statusSent, providerId: message.eventId }
+    const expected = { status: mailpitWire.STATUS_SENT, providerId: message.eventId }
 
     sdkSend.mockReset().mockResolvedValue(accepted)
     vi.stubGlobal(fetchName, fetchStub)
@@ -208,8 +260,12 @@ describe('Patient Portal transactional email', () => {
     const fetchStub = vi.fn<typeof fetch>()
     const receipt = Response.json(mailpitReceipt)
     const send = vi.fn()
-    const settings = { ...localEnv, NEXT_PUBLIC_APP_ENV: tier, RESEND_API_KEY: key,
-      PATIENT_EMAIL_FROM_ADDRESS: address }
+    const settings = {
+      ...localEnv,
+      NEXT_PUBLIC_APP_ENV: tier,
+      RESEND_API_KEY: key,
+      PATIENT_EMAIL_FROM_ADDRESS: address,
+    }
     const options = { env: settings, provider: { emails: { send } } }
 
     sdkSend.mockClear()
@@ -227,12 +283,12 @@ describe('Patient Portal transactional email', () => {
 
       const [input, init] = fetchStub.mock.calls[0]
       const request = new Request(input, init)
-      const mediaType = request.headers.get(contentType)
+      const mediaType = request.headers.get(mailpitWire.HEADER_CONTENT_TYPE)
 
       expect(request.url).toBe(mailpitUrl)
-      expect(request.method).toBe(methodPost)
+      expect(request.method).toBe(mailpitWire.HTTP_METHOD_POST)
       expect(request.redirect).toBe(denyRedirects)
-      expect(mediaType).toContain(jsonType)
+      expect(mediaType).toContain(mailpitWire.CONTENT_TYPE_JSON)
 
       const payload = await request.json()
       const text: string = payload.Text ?? payload.text
@@ -264,12 +320,18 @@ describe('Patient Portal transactional email', () => {
 
   it('uses the patient brand for an Auth verification link without leaking it in logs', async () => {
     const send = vi.fn().mockResolvedValue({ data: { id: 'message-2' }, error: null })
-    const result = await sendPatientEmail({ kind: 'verification', eventId: 'verification-12345678',
-      recipient: 'patient@example.test', content: { title: verificationSubject,
-        message: 'Confirma tu correo.', actionLabel: 'Confirmar mi cuenta',
-        actionUrl: 'https://ruedelunbtaomhrzgelc.supabase.co/auth/v1/verify?token=secret' } },
-    { provider: { emails: { send } }, env })
-    expect(result.status).toBe(statusSent)
+    const result = await sendPatientEmail({
+      kind: 'verification',
+      eventId: 'verification-12345678',
+      recipient: 'patient@example.test',
+      content: {
+        title: verificationSubject,
+        message: 'Confirma tu correo.',
+        actionLabel: 'Confirmar mi cuenta',
+        actionUrl: 'https://ruedelunbtaomhrzgelc.supabase.co/auth/v1/verify?token=secret',
+      },
+    }, { provider: { emails: { send } }, env })
+    expect(result.status).toBe(mailpitWire.STATUS_SENT)
     expect(send.mock.calls[0][0]).toMatchObject({ from: expectedPatientFrom,
       subject: verificationSubject })
   })
@@ -278,11 +340,18 @@ describe('Patient Portal transactional email', () => {
     const send = vi.fn().mockResolvedValue({ data: { id: 'message-1' }, error: null })
     const provider = { emails: { send } }
     const recipient = 'patient@example.test'
-    const message = await sendPatientEmail({ kind: 'invoice', eventId: 'invoice-1133', recipient,
-      content: { title: invoiceSubject, message: 'Consulta tu factura en el Portal.',
-        actionLabel: 'Ver mi pago', actionUrl: 'https://portal.corazonsalud.health/pagos' } },
-    { provider, env })
-    expect(message.status).toBe(statusSent)
+    const message = await sendPatientEmail({
+      kind: 'invoice',
+      eventId: 'invoice-1133',
+      recipient,
+      content: {
+        title: invoiceSubject,
+        message: 'Consulta tu factura en el Portal.',
+        actionLabel: 'Ver mi pago',
+        actionUrl: 'https://portal.corazonsalud.health/pagos',
+      },
+    }, { provider, env })
+    expect(message.status).toBe(mailpitWire.STATUS_SENT)
     expect(send).toHaveBeenCalledOnce()
     const [payload, options] = send.mock.calls[0]
     expect(payload.from).toBe(expectedPatientFrom)
@@ -293,12 +362,18 @@ describe('Patient Portal transactional email', () => {
 
   it('sends recovery through the patient brand without exposing staff branding', async () => {
     const send = vi.fn().mockResolvedValue({ data: { id: 'message-recovery' }, error: null })
-    const result = await sendPatientEmail({ kind: 'recovery', eventId: 'recovery-12345678',
-      recipient: 'patient@example.test', content: { title: 'Restablece tu contraseña',
-        message: 'Solicitaste recuperar tu acceso.', actionLabel: 'Restablecer contraseña',
-        actionUrl: 'https://portal.corazonsalud.health/recuperar#token_hash=secret' } },
-    { provider: { emails: { send } }, env })
-    expect(result.status).toBe(statusSent)
+    const result = await sendPatientEmail({
+      kind: 'recovery',
+      eventId: 'recovery-12345678',
+      recipient: 'patient@example.test',
+      content: {
+        title: 'Restablece tu contraseña',
+        message: 'Solicitaste recuperar tu acceso.',
+        actionLabel: 'Restablecer contraseña',
+        actionUrl: 'https://portal.corazonsalud.health/recuperar#token_hash=secret',
+      },
+    }, { provider: { emails: { send } }, env })
+    expect(result.status).toBe(mailpitWire.STATUS_SENT)
     const [payload, options] = send.mock.calls[0]
     expect(payload.from).toBe(expectedPatientFrom)
     expect(payload.subject).toBe(recoverySubject)
@@ -313,10 +388,17 @@ describe('Patient Portal transactional email', () => {
 
   it('does not send when no approved sender is configured', async () => {
     const send = vi.fn()
-    const result = await sendPatientEmail({ kind: 'welcome', eventId: 'patient-12345678',
-      recipient: 'patient@example.test', content: { title: 'Bienvenido', message: 'Hola',
-        actionLabel: 'Entrar', actionUrl: dashboardUrl } },
-    { provider: { emails: { send } }, env: { ...env, PATIENT_EMAIL_FROM_ADDRESS: undefined } })
+    const result = await sendPatientEmail({
+      kind: 'welcome',
+      eventId: 'patient-12345678',
+      recipient: 'patient@example.test',
+      content: {
+        title: 'Bienvenido',
+        message: 'Hola',
+        actionLabel: 'Entrar',
+        actionUrl: dashboardUrl,
+      },
+    }, { provider: { emails: { send } }, env: { ...env, PATIENT_EMAIL_FROM_ADDRESS: undefined } })
     expect(result.status).toBe(statusNotConfigured)
     expect(send).not.toHaveBeenCalled()
   })

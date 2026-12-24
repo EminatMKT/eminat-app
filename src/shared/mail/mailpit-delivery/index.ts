@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   CONTENT_TYPE_JSON,
   FIELD_EMAIL,
@@ -11,7 +12,6 @@ import {
   HTTP_METHOD_POST,
   MAILPIT_SEND_PATH,
   MAX_RECEIPT_ID_LENGTH,
-  REDIRECT_POLICY,
   REQUEST_TIMEOUT_MS,
   STATUS_FAILED,
   STATUS_SENT,
@@ -19,13 +19,20 @@ import {
 } from './constants'
 import type { MailpitOutcome } from './types'
 
-function isSendableReceiptId(candidate: unknown): candidate is string {
-  const rawId = typeof candidate === 'string' ? candidate : ''
+const receiptIdSchema = z.string()
+
+function fitsOutbox(rawId: string) {
   const trimmed = rawId.trim()
   // PostgreSQL length(text) counts code points in the original, untrimmed ID.
   const characters = Array.from(rawId)
-  const fitsOutbox = characters.length <= MAX_RECEIPT_ID_LENGTH
-  const sendable = fitsOutbox && trimmed.length > 0
+  const fits = trimmed.length > 0 && characters.length <= MAX_RECEIPT_ID_LENGTH
+
+  return fits
+}
+
+function isSendableReceiptId(candidate: unknown): candidate is string {
+  const parsed = receiptIdSchema.safeParse(candidate)
+  const sendable = parsed.success && fitsOutbox(parsed.data)
 
   return sendable
 }
@@ -40,9 +47,9 @@ const buildPayload = (args) => ({
 
 const buildHeaders = () => ({ [HEADER_CONTENT_TYPE]: CONTENT_TYPE_JSON })
 
-const buildRequestInit = (payload, signal) => ({
+const buildRequestInit = (payload, signal): RequestInit => ({
   method: HTTP_METHOD_POST,
-  redirect: REDIRECT_POLICY,
+  redirect: 'error',
   headers: buildHeaders(),
   body: JSON.stringify(payload),
   signal,

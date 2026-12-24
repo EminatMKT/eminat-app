@@ -6,6 +6,8 @@ import {
   it,
   vi,
 } from 'vitest'
+import { NODE_ENV_DEVELOPMENT } from '@/server/sales-native/patient-email-config/constants'
+import { MAILPIT_KIND, RESEND_KIND } from './constants'
 import selectEmailTransport from './index'
 
 const suiteName = 'selectEmailTransport'
@@ -14,12 +16,10 @@ const independentCase = 'keeps the same candidate for tier $tier despite unrelat
 const absentCase = 'selects Mailpit when the tier property is absent'
 const local = 'local'
 const production = 'production'
-const mailpit = 'mailpit'
-const resend = 'resend'
 const tiers = [
-  { tier: local, expected: mailpit },
-  { tier: undefined, expected: mailpit },
-  { tier: production, expected: resend },
+  { tier: local, expected: MAILPIT_KIND },
+  { tier: undefined, expected: MAILPIT_KIND },
+  { tier: production, expected: RESEND_KIND },
   { tier: '', expected: null },
   { tier: 'preview', expected: null },
   { tier: 'Production', expected: null },
@@ -49,7 +49,7 @@ describe(suiteName, () => {
   it(absentCase, () => {
     const env = {}
 
-    expect(selectEmailTransport(env)).toBe(mailpit)
+    expect(selectEmailTransport(env)).toBe(MAILPIT_KIND)
   })
 
   it.each(tiers)(tierCase, ({ tier, expected }) => {
@@ -62,7 +62,7 @@ describe(suiteName, () => {
     const env = {
       ...unrelatedSettings,
       NEXT_PUBLIC_APP_ENV: tier,
-      NODE_ENV: tier === production ? 'development' : production,
+      NODE_ENV: tier === production ? NODE_ENV_DEVELOPMENT : production,
     }
 
     expect(selectEmailTransport(env)).toBe(expected)

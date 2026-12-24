@@ -18,7 +18,9 @@ const nullValue = null
 const undefinedApiKey = undefined
 
 const isLocalHttpEndpoint = ({ protocol, hostname, port }: URL) =>
-  LOCAL_ORIGIN_PROTOCOLS.includes(protocol) && hostname === LOOPBACK_HOSTNAME && port !== EMPTY_STRING
+  LOCAL_ORIGIN_PROTOCOLS.includes(protocol)
+  && hostname === LOOPBACK_HOSTNAME
+  && port !== EMPTY_STRING
 
 function isBareLoopbackOrigin(value: string | undefined) {
   try {
@@ -31,12 +33,16 @@ function isBareLoopbackOrigin(value: string | undefined) {
   }
 }
 
-const hasValidKey = (key: string | undefined) => typeof key === 'string'
-  && OUTBOX_KEY_PATTERN.test(key) && Buffer.from(key, BASE64_ENCODING).length === OUTBOX_KEY_BYTE_LENGTH
+function hasValidKey(key: string | undefined) {
+  const candidate = key ?? EMPTY_STRING
+  const valid = OUTBOX_KEY_PATTERN.test(candidate)
+    && Buffer.from(candidate, BASE64_ENCODING).length === OUTBOX_KEY_BYTE_LENGTH
 
-function validatedSender({ PATIENT_EMAIL_FROM_ADDRESS: value, PATIENT_EMAIL_OUTBOX_KEY }: EmailEnv) {
-  const isString = typeof value === 'string'
-  const address = isString ? value.trim() : EMPTY_STRING
+  return valid
+}
+
+function validatedSender({ PATIENT_EMAIL_FROM_ADDRESS, PATIENT_EMAIL_OUTBOX_KEY }: EmailEnv) {
+  const address = PATIENT_EMAIL_FROM_ADDRESS?.trim() ?? EMPTY_STRING
   const valid = EMAIL_PATTERN.test(address) && hasValidKey(PATIENT_EMAIL_OUTBOX_KEY)
   const sender = valid ? address : nullValue
 
@@ -45,19 +51,27 @@ function validatedSender({ PATIENT_EMAIL_FROM_ADDRESS: value, PATIENT_EMAIL_OUTB
 
 const isLocalNodeEnv = (nodeEnv) => nodeEnv === NODE_ENV_DEVELOPMENT || nodeEnv === NODE_ENV_TEST
 
+const readLocalOrigins = ({
+  NEXT_PUBLIC_SUPABASE_URL: authOrigin,
+  PATIENT_LOCAL_PORTAL_ORIGIN: portalOrigin,
+  PATIENT_MAILPIT_ORIGIN: mailpitOrigin,
+}: EmailEnv) => ({ authOrigin, portalOrigin, mailpitOrigin })
+
 function resolveMailpitSelection(env: EmailEnv, address: string) {
-  const { NEXT_PUBLIC_SUPABASE_URL: authOrigin, PATIENT_LOCAL_PORTAL_ORIGIN: portalOrigin,
-    PATIENT_MAILPIT_ORIGIN: mailpitOrigin, NODE_ENV } = env
-  const origins = [authOrigin, portalOrigin, mailpitOrigin]
-  const valid = isLocalNodeEnv(NODE_ENV) && origins.every(isBareLoopbackOrigin)
-  const selection = { kind: MAILPIT_KIND, address, authOrigin, portalOrigin, mailpitOrigin }
+  const origins = readLocalOrigins(env)
+  const allBareLoopback = Object.values(origins).every(isBareLoopbackOrigin)
+  const valid = isLocalNodeEnv(env.NODE_ENV) && allBareLoopback
+  const selection = { kind: MAILPIT_KIND, address, ...origins }
   const result = valid ? selection : nullValue
 
   return result
 }
 
 const resolveResendSelection = ({ RESEND_API_KEY }: EmailEnv, address: string) => ({
-  kind: RESEND_KIND, address, apiKey: RESEND_API_KEY || undefinedApiKey, outboxReady: true,
+  kind: RESEND_KIND,
+  address,
+  apiKey: RESEND_API_KEY || undefinedApiKey,
+  outboxReady: true,
 })
 
 const resolveSelection = {

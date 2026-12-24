@@ -1,28 +1,12 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { Resend } from 'resend'
-import { renderPatientEmail, type PatientEmail } from './patient-email-template'
+import { renderPatientEmail } from './patient-email-template'
 import patientEmailConfig from './patient-email-config'
 import { MAILPIT_KIND } from '@/shared/mail/select-email-transport/constants'
 import sendMailpitEmail from '@/shared/mail/mailpit-delivery'
-
-type Kind = 'verification' | 'welcome' | 'invoice' | 'activation' | 'recovery'
-export type PatientEmailRequest = {
-  kind: Kind; eventId: string; recipient: string; content: PatientEmail
-}
-type Provider = { emails: { send: (message: {
-  from: string; to: string; subject: string; html: string; text: string
-}, options: { idempotencyKey: string }) => Promise<{
-  data: { id: string } | null; error: { message: string } | null
-}> } }
-
-const subjects: Record<Kind, string> = {
-  verification: 'Confirma tu cuenta de Corazón Salud',
-  welcome: '¡Bienvenido a Corazón Salud!',
-  invoice: 'Tu pago de Corazón Salud está disponible',
-  activation: 'Tu membresía Corazón Salud ya está activa',
-  recovery: 'Restablece tu contraseña de Corazón Salud',
-}
+import { SUBJECTS as subjects } from './patient-email-delivery/constants'
+import type { PatientEmailRequest, Provider } from './patient-email-delivery/types'
 
 export function patientEmailConfigured(env: Record<string, string | undefined> = process.env) {
   const config = patientEmailConfig(env)

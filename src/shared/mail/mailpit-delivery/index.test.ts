@@ -5,17 +5,21 @@ import {
   it,
   vi,
 } from 'vitest'
+import {
+  CONTENT_TYPE_JSON,
+  HEADER_CONTENT_TYPE,
+  HTTP_METHOD_POST,
+  MAILPIT_SEND_PATH,
+  STATUS_FAILED,
+  STATUS_SENT,
+  STATUS_UNKNOWN,
+} from './constants'
 import sendPatientMailpitEmail from '.'
 
 const loopbackOrigin = 'http://127.0.0.1'
 const mailpitOrigin = `${loopbackOrigin}:64324`
-const mailpitSendPath = '/api/v1/send'
-const mailpitUrl = `${mailpitOrigin}${mailpitSendPath}`
+const mailpitUrl = `${mailpitOrigin}${MAILPIT_SEND_PATH}`
 const fetchName = 'fetch'
-const methodPost = 'POST'
-const denyRedirects = 'error'
-const contentType = 'content-type'
-const jsonType = 'application/json'
 const joinSeparator = ' '
 
 const fixtureFrom = 'clinic@example.test'
@@ -36,9 +40,9 @@ const sendFixtureArgs = {
 
 const successMessageId = 'FIXTURE-MAILPIT-MESSAGE-ID'
 const successReceipt = { ID: successMessageId }
-const expectedSentResult = { status: 'SENT', providerId: successMessageId }
-const unknownResult = { status: 'UNKNOWN' }
-const failedResult = { status: 'FAILED' }
+const expectedSentResult = { status: STATUS_SENT, providerId: successMessageId }
+const unknownResult = { status: STATUS_UNKNOWN }
+const failedResult = { status: STATUS_FAILED }
 
 const successFetchImpl = async () => Response.json(successReceipt)
 
@@ -189,7 +193,7 @@ describe('sendPatientMailpitEmail', () => {
     const request = requestFromCall(fetchStub)
 
     expect(fetchStub).toHaveBeenCalledOnce()
-    expect(request.method).toBe(methodPost)
+    expect(request.method).toBe(HTTP_METHOD_POST)
     expect(result).toStrictEqual(unknownResult)
   })
 
@@ -213,10 +217,14 @@ describe('sendPatientMailpitEmail', () => {
   it('posts exactly once to the Mailpit send endpoint with the expected shape', async () => {
     const fetchStub = await expectSendOutcome(successFetchImpl, expectedSentResult)
     const request = requestFromCall(fetchStub)
-    const expectedRequestShape = { url: mailpitUrl, method: methodPost, redirect: denyRedirects }
+    const expectedRequestShape = {
+      url: mailpitUrl,
+      method: HTTP_METHOD_POST,
+      redirect: 'error',
+    }
 
     expect(request).toMatchObject(expectedRequestShape)
-    expect(request.headers.get(contentType)).toContain(jsonType)
+    expect(request.headers.get(HEADER_CONTENT_TYPE)).toContain(CONTENT_TYPE_JSON)
 
     const payload = await request.json()
     const bodyFieldPairs = [
