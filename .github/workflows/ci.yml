@@ -191,6 +191,23 @@ jobs:
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f supabase/checks/native-sales-patient-reselection.sql
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f supabase/checks/native-sales-seller-admin-rehearsal.sql
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f supabase/checks/native-sales-organization-context.sql
+      # Previously manual-only (`docs` told you to run these by hand before a release). Wired
+      # in the same way as every other native-sales rehearsal above: psql against the local
+      # Supabase started for this job, failing the job (ON_ERROR_STOP=1 / non-zero exit) on any
+      # RAISE EXCEPTION or invariant violation, on every PR that touches this area.
+      - name: Rehearse complimentary membership issuance, redemption and financial/QBO isolation
+        run: |
+          set -euo pipefail
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f scripts/qa/complimentary-functional.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f scripts/qa/complimentary-hardening.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f scripts/qa/complimentary-paid-compatibility.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -q -v ON_ERROR_STOP=1 -f supabase/checks/complimentary-memberships.sql
+      # Those four scripts each run as one psql session, so they only prove the redeem RPC's
+      # `FOR UPDATE` appears in the function body, not that it actually serializes two
+      # independent clients. This opens two real concurrent connections against the same
+      # local Postgres and asserts exactly one wins the race for one code.
+      - name: Rehearse two concurrent redemption attempts against the same complimentary code
+        run: bash scripts/qa/complimentary-concurrent-redemption.sh postgresql://postgres:postgres@127.0.0.1:54322/postgres
       # La RLS se verifica contra la base real, no contra el archivo de migración:
       # el 29/08/2026 las policies estaban escritas y RLS apagada. Ver rules/base-de-datos.md.
       - run: pnpm db:rls
