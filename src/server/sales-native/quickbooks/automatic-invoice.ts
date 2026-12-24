@@ -1,21 +1,16 @@
 import 'server-only'
-import {familyInvoiceLines,familyInvoiceItemsMatch,type FamilyInvoiceSnapshot} from './family-invoice-lines'
+import {familyInvoiceLines,familyInvoiceItemsMatch} from './family-invoice-lines'
 import { supabaseAdmin } from '@/shared/db/supabaseAdmin'
 import { sendPatientInvoice } from '@/server/sales-native/patient-email-delivery'
-import { quoteMembership, quoteRenewal, type MembershipType, type Plan,
-  type SaleDuration } from '@/server/sales-native/pricing'
+import { quoteMembership, quoteRenewal } from '@/server/sales-native/pricing'
 import { connectedQboReadAccess, EMC_ORGANIZATION_ID } from './connection'
 import type { QboInvoice, QboRecoveryInvoice } from './client'
 import { patientProfileReadyForPayment } from './patient-profile'
+import advanceJob from './invoice-state/repository/advance'
+import { CUSTOMER_ERROR, INVOICE_STATE, INVOICE_TABLE,
+  type InvoiceState } from './invoice-state/constants'
+import type { Job } from './invoice-state/types'
 
-type Job = FamilyInvoiceSnapshot & {
-  id: string; organization_id: string; enrollment_intent_id: string;
-  patient_identity_id: string; contact_id: string; opportunity_id: string;
-  plan: Plan; membership_type: MembershipType; duration: SaleDuration;
-  amount_cents: number; state: string; qbo_customer_id: string | null;
-  qbo_invoice_id: string | null; qbo_invoice_number: string | null;
-  created_at: string; purpose?: 'ENROLLMENT' | 'RENEWAL' | 'FAMILY_ADDITION';
-}
 const invoiceLink = (value: unknown): value is string => typeof value === 'string' &&
   /^https:\/\/connect\.intuit\.com\/t\/[^\s]+$/.test(value) && value.length <= 2048
 
@@ -56,7 +51,7 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
   // A pre-v5 job that already began an uncertain provider write must remain
   // recoverable. A job that has not reached QBO still requires acceptance.
   if (!existingJob || (!existingJob.qbo_invoice_id &&
-      existingJob.state !== 'INVOICE_WRITE_STARTED')) {
+      existingJob.state !== INVOICE_STATE.INVOICE_WRITE_STARTED)) {
     const { data: intent, error: intentError } = await db.from('sales_patient_enrollment_intents')
       .select('id,organization_id,patient_identity_id,opportunity_id,plan,membership_type,duration,amount_cents,purpose')
       .eq('organization_id',EMC_ORGANIZATION_ID).eq('id',intentId)
@@ -95,9 +90,10 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
   const job = (Array.isArray(claimed) ? claimed[0] : null) as Job | null
   if (claimError || !job || job.organization_id !== EMC_ORGANIZATION_ID ||
     job.patient_identity_id !== identityId) throw new Error('QBO_INVOICE_CLAIM_FAILED')
-  if (job.state === 'LINKED') return { status:'INVOICE_CREATED' as const,
+  if (job.state === INVOICE_STATE.LINKED) return { status:'INVOICE_CREATED' as const,
     invoiceNumber:job.qbo_invoice_number }
-  if (!['CLAIMED','INVOICE_CREATED','INVOICE_WRITE_STARTED'].includes(job.state))
+  if (!Array.of<InvoiceState>(INVOICE_STATE.CLAIMED,INVOICE_STATE.INVOICE_CREATED,
+    INVOICE_STATE.INVOICE_WRITE_STARTED).includes(job.state))
     return { status:'PENDING_RECONCILIATION' as const }
   const familyLines=familyInvoiceLines(job)
   const quote = (job.purpose === 'RENEWAL' ? quoteRenewal : quoteMembership)(job.plan,job.membership_type,job.duration)
@@ -108,14 +104,8 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
   if (contactError || !contact || !contact.email ||
     contact.email.toLowerCase() !== authenticatedEmail.toLowerCase() ||
     !contact.first_name || !contact.last_name) throw new Error('QBO_CONTACT_MISMATCH')
-  if (job.state === 'CLAIMED' && !patientProfileReadyForPayment(contact))
+  if (job.state === INVOICE_STATE.CLAIMED && !patientProfileReadyForPayment(contact))
     throw new Error('PATIENT_PROFILE_COMPLETION_REQUIRED')
-  if (job.state === 'CLAIMED') {
-    const { data: locked, error: lockError } = await db.from('sales_qbo_invoice_jobs')
-      .update({ state:'PRECHECKING',updated_at:new Date().toISOString() })
-      .eq('id',job.id).eq('state','CLAIMED').select('id').maybeSingle()
-    if (lockError || !locked) return { status:'PENDING_RECONCILIATION' as const }
-  }
 
   const { client,realmId,accessToken } = await connectedQboReadAccess()
   const company = await client.companyInfo(realmId,accessToken)
@@ -124,7 +114,7 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
     throw new Error('QBO_COMPANY_MISMATCH')
   const item = await client.itemByName(realmId,accessToken,qboProductName(job))
   if (item.Taxable === true) throw new Error('QBO_ITEM_TAX_MISMATCH')
-  if (job.state === 'INVOICE_WRITE_STARTED') {
+  if (job.state === INVOICE_STATE.INVOICE_WRITE_STARTED) {
     if (!job.qbo_customer_id) throw new Error('QBO_INVOICE_RECOVERY_REQUIRED')
     const { data: events, error: eventsError } = await db.from('sales_qbo_webhook_events')
       .select('entity_id').eq('organization_id',EMC_ORGANIZATION_ID)
@@ -146,16 +136,16 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
       matches[0],job.enrollment_intent_id)
     verifyInvoice(recovered,job,job.qbo_customer_id,item.Id)
     const { data: recoveredJob, error: recoveryError } = await db
-      .from('sales_qbo_invoice_jobs').update({ state:'INVOICE_CREATED',
+      .from('sales_qbo_invoice_jobs').update({ state:INVOICE_STATE.INVOICE_CREATED,
         qbo_invoice_id:recovered.Id,qbo_invoice_number:recovered.DocNumber,
         updated_at:new Date().toISOString() })
-      .eq('id',job.id).eq('state','INVOICE_WRITE_STARTED').select('id').maybeSingle()
+      .eq('id',job.id).eq('state',INVOICE_STATE.INVOICE_WRITE_STARTED).select('id').maybeSingle()
     if (recoveryError || !recoveredJob) throw new Error('QBO_INVOICE_RECOVERY_STATE_CONFLICT')
-    job.state = 'INVOICE_CREATED'
+    job.state = INVOICE_STATE.INVOICE_CREATED
     job.qbo_invoice_id = recovered.Id
     job.qbo_invoice_number = recovered.DocNumber
   }
-  if (job.state === 'INVOICE_CREATED') {
+  if (job.state === INVOICE_STATE.INVOICE_CREATED) {
     if (!job.qbo_customer_id || !job.qbo_invoice_id || !job.qbo_invoice_number)
       throw new Error('QBO_INVOICE_RECOVERY_REQUIRED')
     const invoice = await client.invoiceWithLink(realmId,accessToken,job.qbo_invoice_id)
@@ -184,38 +174,41 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
   }
   if (!customerId) {
     const customers = await client.customersByEmail(realmId,accessToken,authenticatedEmail)
-    if (customers.length > 1) throw new Error('QBO_CUSTOMER_DUPLICATE_REVIEW')
-    if (customers.length === 1) {
-      if (customers[0].Active === false) throw new Error('QBO_CUSTOMER_INACTIVE')
-      customerId = customers[0].Id
-    } else {
-      const { data: started, error: startError } = await db.from('sales_qbo_invoice_jobs')
-        .update({ state:'CUSTOMER_WRITE_STARTED',updated_at:new Date().toISOString() })
-        .eq('id',job.id).eq('state','PRECHECKING').select('id').maybeSingle()
-      if (startError || !started) throw new Error('QBO_CUSTOMER_WRITE_LOCK_FAILED')
-      const created = await client.createCustomer(realmId,accessToken,{
-        displayName:`${contact.first_name} ${contact.last_name} · ${job.contact_id.slice(0,8)}`,
-        firstName:contact.first_name,lastName:contact.last_name,email:authenticatedEmail,
-      })
-      if (created.PrimaryEmailAddr?.Address.toLowerCase() !== authenticatedEmail.toLowerCase())
-        throw new Error('QBO_CUSTOMER_MISMATCH')
-      customerId = created.Id
-    }
-    const { error: insertError } = await db.from('sales_qbo_customer_bindings').insert({
+    if (customers.length > 1) throw new Error(CUSTOMER_ERROR.duplicateReview)
+    if (customers[0]?.Active === false) throw new Error(CUSTOMER_ERROR.inactive)
+    customerId = customers[0]?.Id
+  }
+  // Only CLAIMED jobs get here. A failed read above leaves the job CLAIMED, so
+  // the patient can retry. No write may happen before this lock.
+  const locked = await advanceJob(db,job.id,{ from:INVOICE_STATE.CLAIMED,to:INVOICE_STATE.PRECHECKING })
+  if (!locked) return { status:'PENDING_RECONCILIATION' as const }
+  if (!customerId) {
+    const started = await advanceJob(db,job.id,{ from:INVOICE_STATE.PRECHECKING,to:INVOICE_STATE.CUSTOMER_WRITE_STARTED })
+    if (!started) throw new Error(CUSTOMER_ERROR.writeLockFailed)
+    const created = await client.createCustomer(realmId,accessToken,{
+      displayName:`${contact.first_name} ${contact.last_name} · ${job.contact_id.slice(0,8)}`,
+      firstName:contact.first_name,lastName:contact.last_name,email:authenticatedEmail,
+    })
+    if (created.PrimaryEmailAddr?.Address.toLowerCase() !== authenticatedEmail.toLowerCase())
+      throw new Error(CUSTOMER_ERROR.mismatch)
+    customerId = created.Id
+  }
+  if (!existingBinding?.qbo_customer_id) {
+    const { error: insertError } = await db.from(INVOICE_TABLE.customerBindings).insert({
       organization_id:EMC_ORGANIZATION_ID,contact_id:job.contact_id,qbo_customer_id:customerId,
     })
-    if (insertError) throw new Error('QBO_CUSTOMER_BINDING_CONFLICT')
+    if (insertError) throw new Error(CUSTOMER_ERROR.bindingConflict)
   }
   const { data: customerLocked, error: customerLockError } = await db
-    .from('sales_qbo_invoice_jobs').update({ state:'CUSTOMER_LINKED',
+    .from('sales_qbo_invoice_jobs').update({ state:INVOICE_STATE.CUSTOMER_LINKED,
       qbo_customer_id:customerId,updated_at:new Date().toISOString() })
-    .eq('id',job.id).in('state',['PRECHECKING','CUSTOMER_WRITE_STARTED'])
+    .eq('id',job.id).in('state',[INVOICE_STATE.PRECHECKING,INVOICE_STATE.CUSTOMER_WRITE_STARTED])
     .select('id').maybeSingle()
   if (customerLockError || !customerLocked) throw new Error('QBO_CUSTOMER_STATE_CONFLICT')
   const { data: invoiceLocked, error: invoiceLockError } = await db
-    .from('sales_qbo_invoice_jobs').update({ state:'INVOICE_WRITE_STARTED',
+    .from('sales_qbo_invoice_jobs').update({ state:INVOICE_STATE.INVOICE_WRITE_STARTED,
       updated_at:new Date().toISOString() })
-    .eq('id',job.id).eq('state','CUSTOMER_LINKED').select('id').maybeSingle()
+    .eq('id',job.id).eq('state',INVOICE_STATE.CUSTOMER_LINKED).select('id').maybeSingle()
   if (invoiceLockError || !invoiceLocked) throw new Error('QBO_INVOICE_WRITE_LOCK_FAILED')
   const createdInvoice = await client.createInvoice(realmId,accessToken,{
     customerId,itemId:item.Id,email:authenticatedEmail,amountCents:job.amount_cents,
@@ -223,9 +216,9 @@ export async function issuePatientQboInvoice(identityId: string, intentId: strin
   })
   verifyInvoice(createdInvoice,job,customerId,item.Id)
   const { error: invoiceStateError } = await db.from('sales_qbo_invoice_jobs')
-    .update({ state:'INVOICE_CREATED',qbo_invoice_id:createdInvoice.Id,
+    .update({ state:INVOICE_STATE.INVOICE_CREATED,qbo_invoice_id:createdInvoice.Id,
       qbo_invoice_number:createdInvoice.DocNumber,updated_at:new Date().toISOString() })
-    .eq('id',job.id).eq('state','INVOICE_WRITE_STARTED')
+    .eq('id',job.id).eq('state',INVOICE_STATE.INVOICE_WRITE_STARTED)
   if (invoiceStateError) throw new Error('QBO_INVOICE_PERSIST_FAILED')
   const linkedInvoice = await client.invoiceWithLink(realmId,accessToken,createdInvoice.Id)
   verifyInvoice(linkedInvoice,job,customerId,item.Id)
